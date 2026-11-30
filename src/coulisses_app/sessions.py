@@ -83,6 +83,9 @@ class Session(BaseModel):
     job_state: str | None
     """State of the latest job: queued, running, done, failed; None if never processed."""
     job_error: str | None
+    processing_started_at: str | None = None
+    """When the processing under way was taken from the queue, by the service (UTC); a resume
+    starts it again. None unless it runs (queued, done, failed, never processed)."""
     audio: retention.AudioStatus
     """Kept, removed (when, why), or when its purge is due (spec §7.10)."""
     language: str = "fr"
@@ -266,6 +269,7 @@ def _session(conn: sqlite3.Connection, row: sqlite3.Row) -> Session:
         duration_s=row["duration_s"],
         job_state=row["job_state"],
         job_error=row["job_error"],
+        processing_started_at=row["job_started_at"] if row["job_state"] == "running" else None,
         audio=retention.status_of(conn, row, retention.get_settings(conn), datetime.now(UTC)),
         language=row["language"],
         language_editable=jobs.first_text_pending(conn, row["id"]) is not False,
@@ -277,6 +281,7 @@ def _session(conn: sqlite3.Connection, row: sqlite3.Row) -> Session:
 
 _SESSION_QUERY = """
 SELECT s.*, a.duration_s, j.state AS job_state, j.error AS job_error, j.params AS job_params,
+    j.started_at AS job_started_at,
     sp.name AS space_name
 FROM session s
 JOIN space sp ON sp.id = s.space_id
