@@ -1,53 +1,13 @@
 import { useEffect, useRef, useState } from "react";
 import { Text } from "@astryxdesign/core/Text";
 import { Button } from "@astryxdesign/core/Button";
-import { Check, FileText, PenLine, Star, TriangleAlert, Users } from "lucide-react";
+import { Check, PenLine, Star, TriangleAlert } from "lucide-react";
 import { api, type Preview, type Rerun, type SessionDetail } from "../api.ts";
 import { formatClock } from "../format.ts";
 import { outlineRows } from "../outline.ts";
 import { processingDiscs, shownMinutes, stepValue } from "../processing.ts";
 import { RERUN_DOING } from "../versions.ts";
 import { KIND_LABEL } from "../transcript.ts";
-
-/** A big disc whose ring fills as the engine says (400 ms to each new share): the disc
- *  never moves, only its ring (animation of the processing, art direction). */
-function Disc({
-  share,
-  icon,
-  label,
-}: {
-  share: number;
-  icon: React.ReactNode;
-  label: string;
-}) {
-  const r = 34;
-  const length = 2 * Math.PI * r;
-  return (
-    <div className="cl-disc">
-      <span className="cl-disc__face">
-        <svg
-          className="cl-disc__track"
-          width="72"
-          height="72"
-          viewBox="0 0 72 72"
-          aria-hidden
-        >
-          <circle cx="36" cy="36" r={r} className="cl-disc__ground" />
-          <circle
-            cx="36"
-            cy="36"
-            r={r}
-            className="cl-disc__ring"
-            strokeDasharray={length}
-            strokeDashoffset={length * (1 - share)}
-          />
-        </svg>
-        {icon}
-      </span>
-      <Text type="supporting">{label}</Text>
-    </div>
-  );
-}
 
 /** What the stop of a recording said about its tracks (the computer's sound stayed
  *  silent, a second microphone's file unreadable…): a line, not a banner, there from the
@@ -58,72 +18,6 @@ export function StopNote({ problem }: { problem: string }) {
       <TriangleAlert size={16} strokeWidth={1.75} aria-hidden />
       <span>{problem}</span>
     </p>
-  );
-}
-
-/** The two discs and the sentence under them, read from the engine's stages: for the
- *  first processing, and for a rerun above the text shown (ADR 0066). A disc never goes
- *  back. In a rerun, the part kept is said so, full. */
-function ProcessingDiscs({
-  detail,
-  rerun = null,
-  stopProblem = null,
-}: {
-  detail: SessionDetail;
-  rerun?: Rerun | null;
-  /** What the stop of the recording said (the computer's sound stayed silent…): under
-   *  the discs, there from the page's first display, so that nothing moves (P8). */
-  stopProblem?: string | null;
-}) {
-  // What the discs showed last, so that they never go back (the page is remounted for
-  // another session).
-  const shown = useRef<{ text: number; voices: number } | null>(null);
-  const discs = processingDiscs(
-    detail.stages,
-    detail.source?.duration_s ?? null,
-    shown.current,
-  );
-  useEffect(() => {
-    shown.current = { text: discs.text, voices: discs.voices };
-  });
-  const queued = detail.session.job_state === "queued";
-  const left =
-    discs.minutesLeft !== null ? `environ ${discs.minutesLeft} min · ` : "";
-  return (
-    <div className="cl-outline__discs" role="status">
-      <div className="cl-outline__pair">
-        <Disc
-          share={discs.text}
-          label={rerun === "diarize" ? "Le texte · gardé" : "Le texte"}
-          icon={<FileText size={30} strokeWidth={1.5} aria-hidden />}
-        />
-        <Disc
-          share={discs.voices}
-          label={
-            rerun === "transcribe"
-              ? "Les voix · gardées"
-              : discs.voices >= 1 && !discs.joining
-                ? "Les voix · prêtes"
-                : "Les voix"
-          }
-          icon={<Users size={30} strokeWidth={1.5} aria-hidden />}
-        />
-      </div>
-      <Text type="supporting">
-        {detail.session.processing_starts_at
-          ? "Il attend les présents, juste au-dessus."
-          : queued
-            ? "En file : un autre traitement passe d'abord."
-            : discs.stalled
-              ? `Une étape ne donne plus de nouvelles depuis un moment : elle s'est peut-être arrêtée. Le détail des étapes est ${rerun ? "dans « ⋯ › Versions… »" : "ci-dessous"}.`
-              : discs.joining
-                ? "Qui a dit quoi · quelques secondes"
-                : rerun
-                  ? `${left}la version affichée reste en place, vos corrections seront reportées`
-                  : `${left}vous pouvez fermer Coulisses`}
-      </Text>
-      {stopProblem && <StopNote problem={stopProblem} />}
-    </div>
   );
 }
 
@@ -169,17 +63,20 @@ function Step({ name, state, value }: { name: string; state: StepState; value?: 
   );
 }
 
-/** The first processing (ADR 0096, replaces the discs of ADR 0058): the time left in big from
+/** The processing, first or rerun (ADR 0096, replaces the discs of ADR 0058 and 0066): the time left in big from
  *  the first second, since when it runs, one line (the slower of the text and the voices),
  *  the three steps, and the stop. Nothing goes back: neither the line, nor a share, nor the
  *  minutes shown. */
 function ProcessingTime({
   detail,
-  stopProblem,
+  rerun = null,
+  stopProblem = null,
   onStop,
 }: {
   detail: SessionDetail;
-  stopProblem: string | null;
+  /** A rerun (ADR 0066): above the version shown, which stays; the part kept is done. */
+  rerun?: Rerun | null;
+  stopProblem?: string | null;
   onStop: () => void;
 }) {
   const shown = useRef<{ text: number; voices: number; minutes: number | null } | null>(null);
@@ -203,10 +100,12 @@ function ProcessingTime({
     : queued
       ? "En file : un autre traitement passe d'abord."
       : discs.stalled
-        ? "Une étape ne donne plus de nouvelles depuis un moment : elle s'est peut-être arrêtée. Le détail des étapes est ci-dessous."
+        ? `Une étape ne donne plus de nouvelles depuis un moment : elle s'est peut-être arrêtée. Le détail des étapes est ${rerun ? "dans « ⋯ › Versions… »" : "ci-dessous"}.`
         : since !== null
-          ? `Traitement commencé il y a ${formatClock(since)} · vous pouvez fermer Coulisses`
-          : "Vous pouvez fermer Coulisses.";
+          ? `Traitement commencé il y a ${formatClock(since)} · ${rerun ? "la version affichée reste en place, vos corrections seront reportées" : "vous pouvez fermer Coulisses"}`
+          : rerun
+            ? "La version affichée reste en place, vos corrections seront reportées."
+            : "Vous pouvez fermer Coulisses.";
   const textStep = step(discs.text, discs.textRunning);
   const voicesStep = step(discs.voices, discs.voicesRunning);
   // Said again only when the minutes or a step change, never each second of the clock.
@@ -243,8 +142,16 @@ function ProcessingTime({
         <i style={sliding ? undefined : { width: `${line * 100}%` }} />
       </div>
       <div className="cl-time__steps">
-        <Step name="Le texte" state={textStep} value={stepValue(discs.text, false)} />
-        <Step name="Les voix" state={voicesStep} value={stepValue(discs.voices, true)} />
+        <Step
+          name={rerun === "diarize" ? "Le texte · gardé" : "Le texte"}
+          state={textStep}
+          value={stepValue(discs.text, false)}
+        />
+        <Step
+          name={rerun === "transcribe" ? "Les voix · gardées" : "Les voix"}
+          state={voicesStep}
+          value={stepValue(discs.voices, true)}
+        />
         <Step name="Qui a dit quoi" state={discs.joining ? "run" : "todo"} />
       </div>
       <div className="cl-time__stop">
@@ -255,18 +162,20 @@ function ProcessingTime({
   );
 }
 
-/** A rerun under way (ADR 0066): the discs of the processing, above the version shown,
- *  which stays until the new one is complete. */
+/** A rerun under way (ADR 0066, 0096): the time in big, above the version shown, which
+ *  stays until the new one is complete. */
 export function RerunRunning({
   detail,
   rerun,
+  onStop,
 }: {
   detail: SessionDetail;
   rerun: Rerun;
+  onStop: () => void;
 }) {
   return (
     <section className="cl-rerunning" aria-label={RERUN_DOING[rerun]}>
-      <ProcessingDiscs detail={detail} rerun={rerun} />
+      <ProcessingTime detail={detail} rerun={rerun} onStop={onStop} />
     </section>
   );
 }

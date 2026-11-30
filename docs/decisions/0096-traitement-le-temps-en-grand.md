@@ -1,6 +1,6 @@
 # 0096 — Le traitement en cours : le temps en grand
 
-Statut : Acceptée (2026-11-30). Maquettes de Design (toile, page 4, planches « Traitement P1 »), validées par l'utilisateur : « ça me va tout ça, faut que ça soit développé proprement et précisément ». Remplace les deux disques de 0058 et 0060 pour le premier traitement ; une relance (0066) les garde, faute de planche.
+Statut : Acceptée (2026-11-30). Maquettes de Design (toile, page 4, planches « Traitement P1 »), validées par l'utilisateur : « ça me va tout ça, faut que ça soit développé proprement et précisément ». Remplace les deux disques de 0058 et 0060, et ceux d'une relance (0066). Précisé le 2026-11-30 après essai : l'utilisateur attend le même écran quand il refait le traitement.
 
 ## Contexte
 Retour de l'utilisateur après essai : l'écran du traitement « est frustrant, on voit mal l'avancement, et au début on a juste deux disques vides qui ont l'air de pas avancer ». Il demande aussi « des micro interactions ou animation simples » et de « voir la transition d'un point (les voix par exemple) de chargement à validé ». La règle « rien ne tourne en boucle » (0058, spec §7.4) laissait l'écran immobile pendant les premières minutes, quand le moteur n'a encore rien publié.
@@ -17,7 +17,7 @@ Retour de l'utilisateur après essai : l'écran du traitement « est frustrant, 
 
 ## Conséquences
 - Le service doit donner l'heure de début du traitement en cours. Demande faite au Service le 2026-11-30.
-- Une relance (0066) garde les disques au-dessus de la version affichée, jusqu'à ce que Design dessine ce cas avec l'utilisateur.
+- **Une relance** (0066) montre le même écran, au-dessus de la version affichée, qui reste lisible et corrigeable dessous. La phrase dit « la version affichée reste en place, vos corrections seront reportées » à la place de « vous pouvez fermer Coulisses ». La partie gardée est faite d'emblée et dite « gardé » ou « gardées ». « Arrêter le traitement » est sous les étapes, comme au premier traitement. Design n'a pas dessiné ce cas : l'écran du premier traitement est repris tel quel.
 - La direction artistique admet une boucle quand elle porte un état, et ce seul dépassement d'échelle pour dire « fait ».
 
 ## Alternatives écartées

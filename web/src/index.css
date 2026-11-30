@@ -2115,6 +2115,12 @@ a.cl-iconbtn {
 .cl-rerunning {
   border-bottom: 1px solid var(--color-border);
   margin-bottom: var(--spacing-2);
+  padding-bottom: 28px;
+}
+
+/* Above the version shown, no header rule to lean on. */
+.cl-rerunning .cl-time {
+  margin-top: 0;
 }
 
 .cl-rerun {
@@ -4905,16 +4911,7 @@ button.cl-tree__more:hover {
   }
 }
 
-/* The two discs, still: only their rings move, 400 ms to each share the engine gives. */
-.cl-outline__discs {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: var(--spacing-4);
-  padding: var(--spacing-6) 0 var(--spacing-4);
-}
-
-/* What the stop of the recording said: one line under the discs' sentence, no frame
+/* What the stop of the recording said: one line under the stop, no frame
    and no side bar; never dismissed, so nothing moves. The text in the text colour and
    the icon in the theme's yellow for text (not the yellow fill, unreadable on white). */
 .cl-stopnote {
@@ -4939,49 +4936,9 @@ button.cl-tree__more:hover {
   align-self: center;
 }
 
-.cl-outline__pair {
-  display: flex;
-  justify-content: center;
-  gap: var(--spacing-10);
-}
-
-.cl-disc {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: var(--spacing-2);
-}
-
-.cl-disc__face {
-  position: relative;
-  display: grid;
-  place-items: center;
-  width: 72px;
-  height: 72px;
-  color: var(--color-text-primary);
-}
-
-/* The ring alone fills the face; the icon stays centred above it. */
-.cl-disc__track {
-  position: absolute;
-  inset: 0;
-}
-
-.cl-disc__face > :not(.cl-disc__track) {
-  position: relative;
-}
-
+/* The ground of the speaking shares' disc (ADR 0060). */
 .cl-disc__ground {
   fill: var(--color-background-muted);
-}
-
-.cl-disc__ring {
-  fill: none;
-  stroke: var(--color-accent);
-  stroke-width: 2.5;
-  transform: rotate(-90deg);
-  transform-origin: center;
-  transition: stroke-dashoffset 400ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 /* Under the steps: what was marked, then the text once transcribed, grey (ADR 0096). */
@@ -5191,7 +5148,6 @@ button.cl-tree__more:hover {
     animation: none;
   }
 
-  .cl-disc__ring,
   .cl-strip__read,
   .cl-strip__bars .cl-strip__bar {
     transition: none;
