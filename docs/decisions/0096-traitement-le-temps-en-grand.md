@@ -1,0 +1,26 @@
+# 0096 — Le traitement en cours : le temps en grand
+
+Statut : Acceptée (2026-11-30). Maquettes de Design (toile, page 4, planches « Traitement P1 »), validées par l'utilisateur : « ça me va tout ça, faut que ça soit développé proprement et précisément ». Remplace les deux disques de 0058 et 0060 pour le premier traitement ; une relance (0066) les garde, faute de planche.
+
+## Contexte
+Retour de l'utilisateur après essai : l'écran du traitement « est frustrant, on voit mal l'avancement, et au début on a juste deux disques vides qui ont l'air de pas avancer ». Il demande aussi « des micro interactions ou animation simples » et de « voir la transition d'un point (les voix par exemple) de chargement à validé ». La règle « rien ne tourne en boucle » (0058, spec §7.4) laissait l'écran immobile pendant les premières minutes, quand le moteur n'a encore rien publié.
+
+## Décision
+- **Le temps qui reste, en grand, dès la première seconde** : « Il reste environ » et « 12 min ». Il ne dépend que de la durée de l'audio, déjà connue (environ 10 min par heure d'audio). Pendant « Qui a dit quoi », « Il reste » et « quelques secondes ». Le nombre de minutes montré ne remonte jamais, même si l'estimation oscille.
+- **Depuis quand** : « Traitement commencé il y a 5:10 · vous pouvez fermer Coulisses », une horloge qui change chaque seconde. L'heure de début est celle du service, quand le traitement a démarré (`processing_started_at`), jamais celle de l'ouverture de la page. Tant que le service ne la donne pas, la phrase dit seulement « Vous pouvez fermer Coulisses. ». En file, en attente des présents, ou quand une étape ne donne plus de nouvelles, la phrase d'avant prend sa place.
+- **Une seule ligne d'avancement** : la part de l'étape la moins avancée entre le texte et les voix, pleine pendant « Qui a dit quoi ». Tant qu'elle vaut zéro et qu'une étape tourne, un segment la traverse, pour que le début ne paraisse pas figé.
+- **Trois étapes dessous** : « Le texte », « Les voix », « Qui a dit quoi ». Les chapitres n'en font pas partie : ils s'écrivent après, dans la relecture. Une étape à venir a un rond vide et un nom plus pâle ; une étape en cours, un cerne et un point qui respire, puis « démarre » (ou « démarrent ») tant que sa part vaut zéro, ensuite son pourcentage entier. Le plafond de 90 % tant qu'une étape n'est pas finie reste. Une étape faite a un rond plein et une coche.
+- **Une étape qui finit** : la ligne va à sa nouvelle largeur (400 ms) ; la marque « en cours » s'efface en rétrécissant, la marque « fait » grandit jusqu'à 1,2, puis revient à sa taille (800 ms) ; la coche se trace (800 ms, à partir de 160 ms) ; le pourcentage s'efface, puis sa place se referme. À 800 ms, l'étape suivante passe à « en cours » (480 ms), et le temps en grand change de forme au même moment.
+- **« Arrêter le traitement »** est sous les étapes, discret, en gris tant qu'on ne le survole pas.
+- **Dessous** : les moments et les annotations dès le début, puis le texte, en gris, dès qu'il est transcrit (inchangé, 0058). La phrase « Le texte arrive dès que la transcription est faite. » disparaît.
+- **Ce qui tourne en boucle porte un état** : le segment du début, le reflet de la ligne, le point d'une étape en cours. Tout s'arrête sous « mouvement réduit », où les états changent d'un coup ; l'horloge continue de changer.
+
+## Conséquences
+- Le service doit donner l'heure de début du traitement en cours. Demande faite au Service le 2026-11-30.
+- Une relance (0066) garde les disques au-dessus de la version affichée, jusqu'à ce que Design dessine ce cas avec l'utilisateur.
+- La direction artistique admet une boucle quand elle porte un état, et ce seul dépassement d'échelle pour dire « fait ».
+
+## Alternatives écartées
+- Garder les disques, avec un anneau qui tourne au début : l'utilisateur veut l'avancement lisible d'un coup d'œil, et le temps qui reste en premier.
+- Une ligne par étape : deux lignes qui avancent ensemble disent moins bien quand ce sera fini que la plus lente seule.
+- L'heure d'ouverture de la page comme début : fausse dès qu'on revient sur la séance.

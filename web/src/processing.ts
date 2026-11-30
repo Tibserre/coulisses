@@ -1,5 +1,4 @@
-/** Where the processing stands, as the two discs say it (ADR 0058, animation of the
- *  processing): « Le texte » (transcription, then alignment) and « Les voix »
+/** Where the processing stands (ADR 0058, then ADR 0096: the time in big): « Le texte » (transcription, then alignment) and « Les voix »
  *  (diarisation), run at the same time by the engine; then « Qui a dit quoi »
  *  (attribution), which joins them. Each disc's share comes from what the engine publishes
  *  (progress.json): nothing is made up; a stage with no progress counts as not started. */
@@ -43,6 +42,9 @@ export interface Discs {
   joining: boolean;
   /** A stage gives no news for a while: it may have stopped. */
   stalled: boolean;
+  /** Under way, even at zero: « démarre » rather than to come. */
+  textRunning: boolean;
+  voicesRunning: boolean;
   /** About this many minutes left, from about ten per hour of audio (spec §7.4); null
    *  when the length of the audio is unknown. */
   minutesLeft: number | null;
@@ -69,13 +71,30 @@ export function processingDiscs(
   const hours = (durationS ?? 0) / 3600;
   // The two run side by side: what is left is what the slower one has left.
   const left = 1 - Math.min(text, voices);
+  const runs = (name: string) => {
+    const s = by.get(name);
+    return !!s && !s.stale && (s.state === "running" || s.state === "stalled");
+  };
   return {
     text,
     voices,
     joining: text >= 1 && voices >= 1,
     stalled: stages.some((s) => s.state === "stalled"),
+    textRunning: Object.keys(TEXT_WEIGHTS).some(runs),
+    voicesRunning: runs("diarize"),
     minutesLeft: hours > 0 ? Math.max(1, Math.round(hours * 10 * left)) : null,
   };
+}
+
+/** The minutes shown never go up when the estimate wavers (ADR 0096). */
+export function shownMinutes(was: number | null, now: number | null): number | null {
+  return now === null ? was : was === null ? now : Math.min(was, now);
+}
+
+/** What a step says after its name: « démarre » at zero, then its share in whole percent. */
+export function stepValue(share: number, plural: boolean): string {
+  const percent = Math.floor(share * 100);
+  return percent === 0 ? (plural ? "démarrent" : "démarre") : `${percent}\u00a0%`;
 }
 
 /** Whole seconds until a time the service measured (ISO), never below zero. */

@@ -1719,18 +1719,8 @@ function ProcessingPanel({
         />
       )}
       {running && !session.processing_waits_for && (
-        <ProcessingOutline detail={detail} stopProblem={stopProblem} />
-      )}
-      {/* Waiting for what this Mac lacks: the page is that, stopping stays in « … ». */}
-      {running && !session.processing_waits_for && (
-        <div className="cl-processing__stop">
-          <Button
-            label="Arrêter le traitement"
-            variant="ghost"
-            size="sm"
-            onClick={onAskStop}
-          />
-        </div>
+        // Waiting for what this Mac lacks: the page is that, stopping stays in « … ».
+        <ProcessingOutline detail={detail} stopProblem={stopProblem} onStop={onAskStop} />
       )}
       {failed && !gone && session.processing_stopped && (
         <section className="cl-ask">

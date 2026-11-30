@@ -27,6 +27,9 @@ export interface Session {
   processing_starts_at: string | null;
   /** Its processing was stopped by the user (ADR 0070): `job_state` is then `failed`. */
   processing_stopped: boolean;
+  /** When the processing under way started, measured by the service (ADR 0096); null when
+   *  none runs. Optional until the service gives it. */
+  processing_started_at?: string | null;
   reference_source_id: string;
   duration_s: number | null;
   job_state: JobState | null;
