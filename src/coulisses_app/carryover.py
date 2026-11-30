@@ -11,7 +11,7 @@ stays viewable; a carried correction is a copy on the new run, undone like any o
 - lines given to another voice, to the new lines lying mostly inside them, when they
   cover at least half of their time;
 - a text correction, only to a new line with exactly the same original text, at the same
-  time;
+  time; a new line there already saying the corrected text needs nothing (a glossary term);
 - a chapter cut, to the new line starting within two seconds of the old one.
 """
 
@@ -319,6 +319,23 @@ def plan(
                 original = _text(source, request.turn)
                 near = shared.get(request.turn, {})
                 same = [j for j in near if _text(target, j) == original]
+                wanted = " ".join(request.text.split())
+                said = [j for j in near if _text(target, j) == wanted]
+                if not same and said:
+                    # Transcribed as corrected (a glossary term added): nothing to redo. Still
+                    # written, so that it follows the next versions too.
+                    line = max(said, key=lambda j: near[j])
+                    results.append(
+                        Carried(
+                            edit_id=edit_id,
+                            description=what,
+                            applied=True,
+                            reason="déjà dans la nouvelle version",
+                            copy_request=request.model_copy(update={"turn": line}),
+                            anchor=span([line]),
+                        )
+                    )
+                    continue
                 if not same:
                     refused(
                         "cette réplique a changé dans la nouvelle version"

@@ -232,3 +232,18 @@ def test_no_to_a_recognised_voice_goes_to_the_new_voice_holding_its_time() -> No
     assert result.applied
     assert result.copy_request == RejectVoiceMatch(speaker="X", person_id=1)
     assert result.person_id is None  # a « no » attaches nobody to the voice
+
+
+def test_a_text_correction_already_in_the_new_version_is_not_to_redo() -> None:
+    # « Kathy » corrected to « Cathy », then « Cathy » put in the glossary: the new
+    # transcription already says it, at the same time.
+    glossed = transcript(
+        ("X", "Bonjour Cathy", 0.0, 2.0),
+        ("Y", "ça va", 3.0, 5.0),
+    )
+    [done] = carry(glossed, EditText(turn=0, text="Bonjour  Cathy"))
+    assert done.applied and done.reason == "déjà dans la nouvelle version"
+    assert done.copy_request == EditText(turn=0, text="Bonjour  Cathy")  # follows on
+
+    [other] = carry(glossed, EditText(turn=0, text="Bonjour Kathy !"))
+    assert not other.applied  # changed otherwise: still listed (P8)
