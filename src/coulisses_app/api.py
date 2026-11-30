@@ -966,6 +966,19 @@ def create_app(
     ) -> corrections.CorrectedView:
         return corrections.redo(data, session_id, edit_id, version=version)
 
+    # « Remettre votre correction ? » (ADR 0097): oui, or non.
+    @app.post("/api/seances/{session_id}/a-reprendre/{edit_id}/remettre", status_code=201)
+    def put_back_correction(
+        session_id: str, edit_id: int, version: str | None = None
+    ) -> corrections.CorrectedView:
+        return corrections.put_back(data, session_id, edit_id, version=version)
+
+    @app.post("/api/seances/{session_id}/a-reprendre/{edit_id}/ecarter")
+    def dismiss_correction(
+        session_id: str, edit_id: int, version: str | None = None
+    ) -> corrections.CorrectedView:
+        return corrections.dismiss(data, session_id, edit_id, version=version)
+
     @app.post("/api/seances/{session_id}/repliques/{turn}/texte-d-origine")
     def reset_text(
         session_id: str, turn: int, version: str | None = None

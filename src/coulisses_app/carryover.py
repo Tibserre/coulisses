@@ -48,6 +48,9 @@ LINES_SHARE = 0.5
 at least this share of their time."""
 CUT_SLACK_S = 2.0
 """A chapter cut goes to the new line starting this close to the old one."""
+ALREADY = "déjà dans la nouvelle version"
+"""The reason of a text correction the new version already says (a glossary term). Stored
+in `edit_carryover.reason` and read back by it (`corrections._already`): never reworded."""
 
 
 class Carried(BaseModel):
@@ -100,6 +103,13 @@ def _duration(t: AttributedTranscript, i: int) -> float:
 def _text(t: AttributedTranscript, i: int) -> str:
     turn = t.turns[i]
     return " ".join(w.text for w in t.words[turn.first_word : turn.end_word])
+
+
+def place(source: AttributedTranscript, target: AttributedTranscript, turn: int) -> int | None:
+    """The line of `target` sharing most time with line `turn` of `source`: where a text
+    correction not carried over would be put back (ADR 0097); None without one."""
+    near = _turn_overlaps(source, target).get(turn, {})
+    return max(near, key=lambda j: near[j]) if near else None
 
 
 def plan(
@@ -330,7 +340,7 @@ def plan(
                             edit_id=edit_id,
                             description=what,
                             applied=True,
-                            reason="déjà dans la nouvelle version",
+                            reason=ALREADY,
                             copy_request=request.model_copy(update={"turn": line}),
                             anchor=span([line]),
                         )
@@ -400,7 +410,7 @@ def carry(
     if not in_force:
         return []
     rows = conn.execute(
-        "SELECT id, payload FROM edit WHERE session_id = ? AND run_id = ? AND kind != ?"
+        "SELECT id, payload, created_at FROM edit WHERE session_id = ? AND run_id = ? AND kind != ?"
         " ORDER BY id",
         (session_id, source_run, EditKind.REVERT.value),
     ).fetchall()
@@ -419,6 +429,7 @@ def carry(
         names=names,
         descriptions={e.id: e.description for e in view.edits},
     )
+    made_at = {row["id"]: row["created_at"] for row in rows}
     now = now_iso()
     for result in results:
         copy_id: int | None = None
@@ -434,7 +445,7 @@ def carry(
                     result.person_id,
                     result.anchor[0],
                     result.anchor[1],
-                    now,
+                    made_at[result.edit_id],  # when the user made it, not when it was carried
                 ),
             )
             copy_id = cursor.lastrowid

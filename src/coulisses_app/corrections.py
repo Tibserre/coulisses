@@ -200,6 +200,9 @@ class EditInfo(BaseModel):
     """Undone, then applied again by a later copy that is still in force."""
     turn: int | None = None
     """For a text correction: the line it corrects."""
+    already: bool = False
+    """A text correction the new version already said when it was carried over (ADR 0097):
+    nothing to undo, its line offers no « back to the original text »."""
 
 
 class Phase(BaseModel):
@@ -239,6 +242,9 @@ class NotCarried(BaseModel):
     """For a text correction: the corrected text, to take back by hand."""
     partial: bool = False
     """Carried for some of its lines only; the reason says how many."""
+    turn: int | None = None
+    """For a text correction: the line of this version covering its passage, where « oui »
+    puts it back (ADR 0097); None when no line does."""
 
 
 class Carryover(BaseModel):
@@ -419,9 +425,17 @@ def build_view(
         detection_run = _active_detection(conn, session_id, run_id)
         marked = marks.markers(conn, session_id)
         notes_taken = marks.timed_notes(conn, session_id)
-        carried = _carryover(conn, run_id)
+        carried, source_turns = _carryover(conn, run_id)
+        already = _already(conn, run_id)
     finally:
         conn.close()
+    if carried is not None and source_turns:
+        from coulisses_app.carryover import place  # it reads corrections through this module
+
+        source = read_output(data.run_dir(session_id, carried.from_run_id), AttributedTranscript)
+        for item in carried.not_carried:
+            if item.edit_id in source_turns:
+                item.turn = place(source, transcript, source_turns[item.edit_id])
     detection: PhaseDetection | None = None
     problem: str | None = None
     if provisional is not None:
@@ -446,6 +460,7 @@ def build_view(
         detection_problem=problem,
         markers=marked,
         timed_notes=notes_taken,
+        already=already,
     )
     view.carryover = carried
     if recognition:
@@ -459,20 +474,25 @@ def build_view(
     return view
 
 
-def _carryover(conn: sqlite3.Connection, run_id: str) -> Carryover | None:
+def _carryover(conn: sqlite3.Connection, run_id: str) -> tuple[Carryover | None, dict[int, int]]:
+    """What was carried over to this run, and for each text correction still to take back,
+    the line it corrected on its own run."""
     rows = conn.execute(
-        "SELECT c.edit_id, c.outcome, c.reason, c.description, e.run_id, e.kind, e.payload,"
-        " e.anchor_start_s FROM edit_carryover c JOIN edit e ON e.id = c.edit_id"
+        "SELECT c.edit_id, c.outcome, c.reason, c.description, c.settled, e.run_id, e.kind,"
+        " e.payload, e.anchor_start_s FROM edit_carryover c JOIN edit e ON e.id = c.edit_id"
         " WHERE c.target_run_id = ? ORDER BY e.id",
         (run_id,),
     ).fetchall()
     if not rows:
-        return None
+        return None, {}
     missing: list[NotCarried] = []
+    source_turns: dict[int, int] = {}
     for row in rows:
-        if row["outcome"] == "applied":
-            continue
+        if row["outcome"] == "applied" or row["settled"] is not None:
+            continue  # carried, or answered at its passage (ADR 0097)
         request = parse_request(row["payload"])
+        if isinstance(request, EditText):
+            source_turns[row["edit_id"]] = request.turn
         missing.append(
             NotCarried(
                 edit_id=row["edit_id"],
@@ -483,11 +503,26 @@ def _carryover(conn: sqlite3.Connection, run_id: str) -> Carryover | None:
                 partial=row["outcome"] == "partial",
             )
         )
-    return Carryover(
+    carryover = Carryover(
         from_run_id=rows[0]["run_id"],
         carried=sum(1 for r in rows if r["outcome"] == "applied"),
         not_carried=missing,
     )
+    return carryover, source_turns
+
+
+def _already(conn: sqlite3.Connection, run_id: str) -> set[int]:
+    """The copies of text corrections this run already said when they were carried."""
+    from coulisses_app.carryover import ALREADY
+
+    return {
+        r[0]
+        for r in conn.execute(
+            "SELECT carried_edit_id FROM edit_carryover WHERE target_run_id = ? AND reason = ?"
+            " AND carried_edit_id IS NOT NULL",
+            (run_id, ALREADY),
+        )
+    }
 
 
 def _active_detection(conn: sqlite3.Connection, session_id: str, run_id: str) -> str | None:
@@ -531,8 +566,10 @@ def _replay(
     detection_problem: str | None = None,
     markers: list[Marker] | None = None,
     timed_notes: list[TimedNote] | None = None,
+    already: set[int] | None = None,
 ) -> CorrectedView:
     numbers = _numbering(transcript)
+    already = already or set()
     words_of = [
         [
             Word(
@@ -578,7 +615,8 @@ def _replay(
                         speaker_of[index] = target
                 case EditText():
                     words_of[request.turn] = _apply_text(words_of[request.turn], request.text)
-                    edited[request.turn] = True
+                    if entry.id not in already:
+                        edited[request.turn] = True
                 case SetPhase() | RemovePhase():
                     phase_edits.append(request)
                 case RejectVoiceMatch():
@@ -600,6 +638,7 @@ def _replay(
                 reverted=not live,
                 undone_by=undone_by.get(entry.id),
                 turn=request.turn if isinstance(request, EditText) else None,
+                already=entry.id in already,
             )
         )
     in_force = [
@@ -909,10 +948,16 @@ def _session_space(conn: sqlite3.Connection, session_id: str) -> int:
 
 
 def add(
-    data: DataDir, session_id: str, raw: object, *, version: str | None = None
+    data: DataDir,
+    session_id: str,
+    raw: object,
+    *,
+    version: str | None = None,
+    puts_back: int | None = None,
 ) -> CorrectedView:
     """Check a correction against the current corrected view, then record it. `version`:
-    the « who said what » run the page showed when the user made it."""
+    the « who said what » run the page showed when the user made it. `puts_back`: the
+    correction not carried over that it takes back (« oui », ADR 0097), answered with it."""
     request = _REQUEST.validate_python(raw)
     view = build_view(data, session_id, recognise=False)
     conn = connect(data)
@@ -1037,7 +1082,9 @@ def add(
         with conn:
             conn.execute("BEGIN IMMEDIATE")
             _guard(conn, session_id, view.run_id, version)
-            conn.execute(
+            if puts_back is not None:
+                _unanswered(conn, puts_back, view.run_id)
+            cursor = conn.execute(
                 "INSERT INTO edit (session_id, run_id, kind, payload, person_id,"
                 " anchor_start_s, anchor_end_s, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
                 (
@@ -1050,6 +1097,75 @@ def add(
                     anchor[1],
                     now_iso(),
                 ),
+            )
+            if puts_back is not None:
+                conn.execute(
+                    "UPDATE edit_carryover SET settled = 'put_back', settled_at = ?,"
+                    " carried_edit_id = ? WHERE edit_id = ? AND target_run_id = ?",
+                    (now_iso(), cursor.lastrowid, puts_back, view.run_id),
+                )
+    finally:
+        conn.close()
+    result = build_view(data, session_id)
+    assert result is not None
+    return result
+
+
+def _unanswered(conn: sqlite3.Connection, edit_id: int, run_id: str) -> None:
+    """Still to take back on this version, or said why not."""
+    row = conn.execute(
+        "SELECT outcome, settled FROM edit_carryover WHERE edit_id = ? AND target_run_id = ?",
+        (edit_id, run_id),
+    ).fetchone()
+    if row is None or row["outcome"] == "applied":
+        raise spaces.NotFoundError("Cette correction n'est pas à reprendre sur cette version.")
+    if row["settled"] is not None:
+        raise CorrectionError("Cette correction a déjà reçu une réponse.")
+
+
+def put_back(
+    data: DataDir, session_id: str, edit_id: int, *, version: str | None = None
+) -> CorrectedView:
+    """« Remettre votre correction ? » oui: its text on the line covering its passage, a
+    correction of this version, undone like any other (ADR 0097)."""
+    view = build_view(data, session_id, recognise=False)
+    if view is None:
+        raise CorrectionError("Le transcript n'est pas encore prêt.")
+    waiting = view.carryover.not_carried if view.carryover is not None else []
+    found = next((c for c in waiting if c.edit_id == edit_id), None)
+    if found is None:
+        conn = connect(data)
+        try:
+            _unanswered(conn, edit_id, view.run_id)  # says why
+        finally:
+            conn.close()
+        raise spaces.NotFoundError("Cette correction n'est pas à reprendre sur cette version.")
+    if found.text is None or found.turn is None:
+        raise CorrectionError(
+            "Aucune réplique de cette version ne recouvre son passage : elle ne se remet pas."
+        )
+    request = EditText(turn=found.turn, text=found.text)
+    return add(data, session_id, request.model_dump(), version=version, puts_back=edit_id)
+
+
+def dismiss(
+    data: DataDir, session_id: str, edit_id: int, *, version: str | None = None
+) -> CorrectedView:
+    """« Remettre votre correction ? » non: it leaves « à reprendre », by the user's
+    decision; the original stays on the version before (ADR 0097)."""
+    view = build_view(data, session_id, recognise=False)
+    if view is None:
+        raise CorrectionError("Le transcript n'est pas encore prêt.")
+    conn = connect(data)
+    try:
+        with conn:
+            conn.execute("BEGIN IMMEDIATE")
+            _guard(conn, session_id, view.run_id, version)
+            _unanswered(conn, edit_id, view.run_id)
+            conn.execute(
+                "UPDATE edit_carryover SET settled = 'dismissed', settled_at = ?"
+                " WHERE edit_id = ? AND target_run_id = ?",
+                (now_iso(), edit_id, view.run_id),
             )
     finally:
         conn.close()

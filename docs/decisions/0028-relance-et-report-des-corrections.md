@@ -1,6 +1,6 @@
 # 0028 — Relancer une étape : une nouvelle version, complète ou rien, et le report des corrections par le temps mesuré
 
-Statut : Acceptée (2026-10-07, choix de l'utilisateur sur la forme de la relance, le schéma, les seuils du report et le sélecteur de version).
+Statut : Acceptée (2026-10-07, choix de l'utilisateur sur la forme de la relance, le schéma, les seuils du report et le sélecteur de version). Complétée par 0097 (ce qui n'a pas suivi se reprend au passage).
 
 ## Contexte
 La spec veut que chaque étape se relance seule, que l'aval soit marqué périmé et jamais supprimé, et que les corrections soient reportées sur la nouvelle version, avec la liste de ce qui ne l'a pas été (§7.4, §7.6, P5, P8). Jusqu'ici, une correction était attachée à une exécution « qui a dit quoi » précise : une nouvelle exécution repartait de zéro, et les corrections de l'ancienne n'étaient que comptées.
