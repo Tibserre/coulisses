@@ -4686,14 +4686,26 @@ button.cl-tree__more:hover {
   transition: width 400ms ease;
 }
 
-/* A sheen crosses the line while it moves on. */
+/* A narrow sheen, always the same width, crosses what is filled while it moves on; none on
+   a line too short to see it pass (it would only blink). */
 .cl-time__bar > i::after {
   content: "";
   position: absolute;
-  inset: 0;
-  background: linear-gradient(90deg, transparent, rgb(255 255 255 / 0.6), transparent);
-  transform: translateX(-100%);
+  top: 0;
+  bottom: 0;
+  left: -96px;
+  width: 96px;
+  background: linear-gradient(
+    90deg,
+    transparent,
+    rgb(255 255 255 / 0.4) 50%,
+    transparent
+  );
   animation: cl-sheen 2.6s ease-in-out infinite;
+}
+
+.cl-time__bar:not([data-sheen]) > i::after {
+  content: none;
 }
 
 /* Everything starts: a segment slides across instead of an empty line. */
@@ -4709,7 +4721,7 @@ button.cl-tree__more:hover {
 @keyframes cl-sheen {
   55%,
   100% {
-    transform: translateX(100%);
+    left: 100%;
   }
 }
 

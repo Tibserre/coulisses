@@ -35,6 +35,9 @@ function useSince(at: string | null | undefined): number | null {
 
 type StepState = "todo" | "run" | "done";
 
+/** Under this share, the line is too short for its sheen to be seen passing. */
+const SHEEN_FROM = 0.15;
+
 /** One of the three steps: its mark (to come, under way, done), its name, its share. The
  *  marks are stacked so that a step finishing crosses from one to the other (ADR 0096). */
 const STEP_SAID: Record<StepState, string> = { todo: "à venir", run: "en cours", done: "fait" };
@@ -138,7 +141,11 @@ function ProcessingTime({
         </div>
       )}
       <span className="cl-time__say">{say}</span>
-      <div className="cl-time__bar" data-sliding={sliding || undefined}>
+      <div
+        className="cl-time__bar"
+        data-sliding={sliding || undefined}
+        data-sheen={(!sliding && line >= SHEEN_FROM) || undefined}
+      >
         <i style={sliding ? undefined : { width: `${line * 100}%` }} />
       </div>
       <div className="cl-time__steps">

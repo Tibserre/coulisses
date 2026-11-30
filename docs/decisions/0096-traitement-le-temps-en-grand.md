@@ -13,7 +13,7 @@ Retour de l'utilisateur après essai : l'écran du traitement « est frustrant, 
 - **Une étape qui finit** : la ligne va à sa nouvelle largeur (400 ms) ; la marque « en cours » s'efface en rétrécissant, la marque « fait » grandit jusqu'à 1,2, puis revient à sa taille (800 ms) ; la coche se trace (800 ms, à partir de 160 ms) ; le pourcentage s'efface, puis sa place se referme. À 800 ms, l'étape suivante passe à « en cours » (480 ms), et le temps en grand change de forme au même moment.
 - **« Arrêter le traitement »** est sous les étapes, discret, en gris tant qu'on ne le survole pas.
 - **Dessous** : les moments et les annotations dès le début, puis le texte, en gris, dès qu'il est transcrit (inchangé, 0058). La phrase « Le texte arrive dès que la transcription est faite. » disparaît.
-- **Ce qui tourne en boucle porte un état** : le segment du début, le reflet de la ligne, le point d'une étape en cours. Tout s'arrête sous « mouvement réduit », où les états changent d'un coup ; l'horloge continue de changer.
+- **Ce qui tourne en boucle porte un état** : le segment du début, le reflet de la ligne, le point d'une étape en cours. Le reflet est une bande étroite, toujours de la même largeur, qui traverse la partie remplie. Il n'apparaît qu'à partir de 15 % : sur une ligne plus courte, il ne faisait que la faire clignoter (retour de l'utilisateur après essai, 2026-11-30). Tout s'arrête sous « mouvement réduit », où les états changent d'un coup ; l'horloge continue de changer.
 
 ## Conséquences
 - Le service doit donner l'heure de début du traitement en cours. Demande faite au Service le 2026-11-30.
