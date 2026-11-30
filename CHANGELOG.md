@@ -6,6 +6,19 @@ messages de commit (`scripts/release.py`, convention dans `CLAUDE.md`). À chaqu
 La section d'une version se réécrit pour les utilisateurs après `publier.py --numeroter` :
 la publication lit celle de `main`.
 
+## Non publié
+
+### Nouveautés
+
+- lit l'heure de début donnée par le service (traitement)
+- montre le temps qui reste en grand, une ligne et trois étapes (traitement)
+- donne l'heure où le traitement en cours a démarré (seances)
+
+### Corrections
+
+- fait passer un reflet étroit, et aucun sur une ligne courte (traitement)
+- montre le temps en grand pendant une relance (traitement)
+
 ## v0.43.0 — 2026-11-27
 
 ### Nouveautés
