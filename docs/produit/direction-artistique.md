@@ -13,7 +13,7 @@ Dans cet ordre de priorité quand ils se contredisent :
 1. **Aéré.** Relire deux heures d'enregistrement ne doit pas fatiguer. L'espace prime sur la densité.
 2. **Sobre.** Fonds neutres, filets fins, peu d'effets. L'interface s'efface derrière le texte.
 3. **La couleur porte du sens.** Elle identifie les participants et les chapitres, et signale l'action. Elle ne décore pas.
-4. **Le mouvement dit quelque chose.** Un état change, un élément arrive, le son avance. Rien ne bouge en boucle.
+4. **Le mouvement dit quelque chose.** Un état change, un élément arrive, le son avance. Rien ne bouge en boucle, sauf ce qui dit qu'un travail est en cours (ADR 0096).
 5. **Générique.** Le vocabulaire de l'interface vaut pour toute réunion : participants, chapitres, décisions, actions, questions ouvertes, notes. Les mots de l'impro (scène, retours) viennent du contenu, jamais de l'interface.
 6. **Rien qui sente l'IA.** Pas d'icône d'étincelles, pas de dégradé gratuit, pas de ton de chatbot.
 
@@ -45,7 +45,7 @@ Valeurs données en clair puis en sombre. Les deux modes sont conçus ensemble.
 
 - **Titres** : DM Sans, graisse medium, approche serrée (-0,03 em). La hiérarchie vient de la taille, pas du gras.
 - **Texte et interface** : Figtree.
-- **Échelle** (ADR 0038) : base 15 px ; rien sous 12 px ; texte d'appoint 13 px ; titres 18, 22, 28 et 34 px. Transcript en 17 px, interligne 1,6. Largeur de lecture d'environ 70 caractères.
+- **Échelle** (ADR 0038) : base 15 px ; rien sous 12 px ; texte d'appoint 13 px ; titres 18, 22, 28 et 34 px. Transcript en 17 px, interligne 1,6. Largeur de lecture d'environ 70 caractères. Seule exception : le temps qui reste pendant le traitement, en 76 px (56 px pour « quelques secondes »), et l'aperçu du texte en 16 px dessous (ADR 0096).
 - **Chiffres** : tabulaires partout (horodatages, durées, pourcentages). Pas de police à chasse fixe.
 - **Noms dans le transcript** : petites capitales espacées (0,1 em), dans l'encre du participant.
 - Polices variables, sous licence OFL, embarquées dans l'application. Aucune ressource distante (principe 1).
@@ -66,6 +66,7 @@ Valeurs données en clair puis en sombre. Les deux modes sont conçus ensemble.
   - une citation s'allume quand sa réplique passe : relier le résumé à ce qu'on entend ;
   - un panneau s'ouvre en glissant : voir d'où vient le contenu ;
   - un bouton se soulève au survol et s'enfonce au clic : retour tactile.
+- **Le traitement en cours** (ADR 0096) a ses propres temps, sur `ease` : le passage d'une étape à « fait » (800 ms, la marque grandit à 1,2 puis revient : seul rebond permis), l'étape suivante qui s'allume (480 ms, à 800 ms), et des boucles qui disent qu'un travail est en cours (le segment, 1,9 s ; le reflet, 2,6 s ; le point qui respire, 1,6 s).
 - `prefers-reduced-motion` est respecté : les transitions deviennent instantanées.
 - Bibliothèque : `motion` pour les éléments partagés et les mises en page ; CSS seule pour les survols.
 - La piste d'animations est à l'essai dans l'atelier, en trois niveaux (sans, sobres, généreuses). Le niveau reste à choisir ; cette section sera précisée ensuite.
@@ -137,7 +138,7 @@ Une seule colonne de lecture, à la largeur du texte, l'en-tête au-dessus à la
 - Icône d'étincelles, baguette magique, ou tout code visuel « IA ».
 - Inter, Roboto ou la police système comme choix par défaut.
 - Boutons en pilule, cartes empilées pour tout, pastilles colorées décoratives.
-- Animations en boucle, rebonds, confettis.
+- Animations en boucle, rebonds, confettis (hors l'écran du traitement en cours, ADR 0096).
 - Emojis dans l'interface, points médians en série.
 - Texte anglais visible, ressource distante, police non embarquée.
 

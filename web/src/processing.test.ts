@@ -2,7 +2,14 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { StageView } from "./api.ts";
-import { attendeesOf, fewerAttendees, processingDiscs, toggleAttendee } from "./processing.ts";
+import {
+  attendeesOf,
+  fewerAttendees,
+  processingDiscs,
+  shownMinutes,
+  stepValue,
+  toggleAttendee,
+} from "./processing.ts";
 
 const stage = (
   name: string,
@@ -194,4 +201,28 @@ test("checking someone when every place has a name raises the number", () => {
   assert.equal(attendeesOf(checked.count, checked.ids).count, 3);
   // Unchecked: the place stays, unnamed.
   assert.deepEqual(toggleAttendee({ ids: [1, 2], count: 2 }, 2), { ids: [1], count: 2 });
+});
+
+test("a step says it starts at zero, then its share, never rounded up to done", () => {
+  assert.equal(stepValue(0, false), "démarre");
+  assert.equal(stepValue(0.004, true), "démarrent");
+  assert.equal(stepValue(0.425, false), "42\u00a0%");
+  assert.equal(stepValue(0.999, false), "99\u00a0%");
+});
+
+test("a stage under way at zero is running, a stale one is not", () => {
+  const d = processingDiscs(
+    [stage("transcribe", "running"), { ...stage("diarize", "succeeded"), stale: true }],
+    3600,
+  );
+  assert.equal(d.textRunning, true);
+  assert.equal(d.voicesRunning, false);
+  assert.equal(d.text, 0);
+});
+
+test("the minutes shown never go up, and stay when the length is unknown", () => {
+  assert.equal(shownMinutes(null, 12), 12);
+  assert.equal(shownMinutes(7, 9), 7);
+  assert.equal(shownMinutes(7, 6), 6);
+  assert.equal(shownMinutes(7, null), 7);
 });

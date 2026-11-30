@@ -1,6 +1,6 @@
 # 0066 — Refaire le traitement : tout ou une partie, à part des versions
 
-Statut : Acceptée (2026-10-27, demande de l'utilisateur après un essai en dév : « c'est assez moche ce parcours et pas clair… il faut que l'on puisse tout relancer ou relancer qu'une partie si on veut, fais ça plus en lien avec le style des interfaces actuelles »). Précise l'ADR 0062 (« ⋯ › Versions et traitement… ») et l'ADR 0028 (les relances).
+Statut : Acceptée (2026-10-27, demande de l'utilisateur après un essai en dév : « c'est assez moche ce parcours et pas clair… il faut que l'on puisse tout relancer ou relancer qu'une partie si on veut, fais ça plus en lien avec le style des interfaces actuelles »). Précise l'ADR 0062 (« ⋯ › Versions et traitement… ») et l'ADR 0028 (les relances). Remplacé en partie par 0096 (2026-11-30) : pendant la relance, le temps en grand au lieu des deux disques.
 
 ## Contexte
 Relancer passait par « ⋯ › Versions et traitement… », puis « Relancer… », puis une seconde fenêtre à boutons radio (la transcription ou la séparation des voix, jamais les deux). Pendant la relance, un bandeau montrait une roue qui tourne en boucle (contraire à la DA) et le pourcentage de la phase en cours, qui repartait de zéro à chaque phase.

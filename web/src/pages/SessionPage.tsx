@@ -1142,6 +1142,7 @@ export function SessionPage({
                     view={view}
                     onResume={resume}
                     onShowList={() => openVersions("non-reportees")}
+                    onAskStop={() => setMenuRequest("stop")}
                   />
                 </div>
                 <div
@@ -1434,11 +1435,13 @@ function RerunNotices({
   view,
   onResume,
   onShowList,
+  onAskStop,
 }: {
   detail: SessionDetail;
   view: CorrectedView;
   onResume: (attendees?: number) => Promise<void>;
   onShowList: () => void;
+  onAskStop: () => void;
 }) {
   const dev = useDevMode();
   const [seen, setSeen] = useState(() => carryoverSeen(view.run_id));
@@ -1453,7 +1456,9 @@ function RerunNotices({
     (session.job_state === "queued" || session.job_state === "running")
   ) {
     // A rerun going as it should: said quietly, not as an alert.
-    notices.push(<RerunRunning key="running" detail={detail} rerun={rerun} />);
+    notices.push(
+      <RerunRunning key="running" detail={detail} rerun={rerun} onStop={onAskStop} />,
+    );
   }
   // The audio deleted since: the rerun cannot be resumed, nothing is offered (spec §7.10).
   if (
@@ -1719,18 +1724,8 @@ function ProcessingPanel({
         />
       )}
       {running && !session.processing_waits_for && (
-        <ProcessingOutline detail={detail} stopProblem={stopProblem} />
-      )}
-      {/* Waiting for what this Mac lacks: the page is that, stopping stays in « … ». */}
-      {running && !session.processing_waits_for && (
-        <div className="cl-processing__stop">
-          <Button
-            label="Arrêter le traitement"
-            variant="ghost"
-            size="sm"
-            onClick={onAskStop}
-          />
-        </div>
+        // Waiting for what this Mac lacks: the page is that, stopping stays in « … ».
+        <ProcessingOutline detail={detail} stopProblem={stopProblem} onStop={onAskStop} />
       )}
       {failed && !gone && session.processing_stopped && (
         <section className="cl-ask">
