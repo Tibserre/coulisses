@@ -3,6 +3,8 @@
 # web/node_modules (about 350 MB), so finished ones add up fast.
 #
 # A worktree under .claude/worktrees is removed only if all of these hold:
+#   - it is on a branch: a detached one may be a role's own folder between two tasks
+#     (organisation, rule 9), which a session reopens;
 #   - its HEAD is in main (nothing committed would be lost);
 #   - it has no change, tracked or untracked;
 #   - every file git ignores there is rebuildable (.venv, node_modules, caches, build
@@ -59,8 +61,10 @@ for dir in $WORKTREES/*(N/); do
   head=$(git -C $dir rev-parse HEAD)
   branch=$(git -C $dir branch --show-current)
   why=""
-  if ! git -C $ROOT merge-base --is-ancestor $head main; then
-    why="pas dans main (${branch:-détaché})"
+  if [[ -z $branch ]]; then
+    why="détaché : peut-être le dossier d'un rôle"
+  elif ! git -C $ROOT merge-base --is-ancestor $head main; then
+    why="pas dans main ($branch)"
   elif ! state=$(git -C $dir status --porcelain); then
     why="état illisible"
   elif [[ -n $state ]]; then
@@ -83,11 +87,11 @@ for dir in $WORKTREES/*(N/); do
     continue
   fi
   if [[ -z $APPLY ]]; then
-    print "  retirerait $name (${branch:-détaché}, dans main)"
+    print "  retirerait $name ($branch, dans main)"
     removed=$((removed + 1))
-    [[ -n $branch ]] && leaving+=($branch)
+    leaving+=($branch)
   elif git -C $ROOT worktree remove $dir; then
-    print "  retiré   $name (${branch:-détaché})"
+    print "  retiré   $name ($branch)"
     removed=$((removed + 1))
   else
     print "  échec    $name : git refuse de le retirer"
