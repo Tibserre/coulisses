@@ -7014,3 +7014,247 @@ button.cl-tree__more:hover {
   font-size: 18px;
   font-weight: var(--font-weight-medium);
 }
+
+/* A new version after a rerun (ADR 0097, planches « ReportProp »): a mark before « N
+   corrections » rather than a banner, the text does not move. */
+.cl-carry {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 30px;
+  margin-inline-end: calc(6px - var(--spacing-3));
+  padding: 0 10px;
+  border: 0;
+  border-radius: 15px;
+  background: none;
+  font: inherit;
+  font-size: 13px;
+  color: var(--color-text-primary);
+  white-space: nowrap;
+  animation: cl-carry-in 400ms ease-out both;
+}
+
+.cl-carry > i {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  background: var(--color-text-primary);
+  color: var(--color-background-surface);
+}
+
+.cl-carry[data-todo] {
+  background: color-mix(in srgb, var(--color-accent) 11%, var(--color-background-surface));
+  color: var(--color-accent);
+  font-weight: var(--font-weight-medium);
+  cursor: pointer;
+}
+
+.cl-carry[data-todo] > i {
+  background: var(--color-accent);
+  color: #fff;
+}
+
+.cl-carry[data-leaving] {
+  animation: cl-carry-out 400ms ease-out both;
+}
+
+@keyframes cl-carry-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+}
+
+@keyframes cl-carry-out {
+  to {
+    opacity: 0;
+  }
+}
+
+/* The line where a correction would be taken back: a pencil in a disc, after the name. */
+.cl-redo__mark {
+  flex: none;
+  align-self: center;
+  width: 18px;
+  height: 18px;
+  margin-inline-start: calc(8px - var(--spacing-3));
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--color-accent);
+  color: #fff;
+  cursor: pointer;
+}
+
+/* The question floats under the line, over the next ones: nothing moves. */
+.cl-redo {
+  position: absolute;
+  top: calc(100% - 4px);
+  inset-inline-start: var(--spacing-4);
+  z-index: 5;
+  width: 560px;
+  max-width: calc(100vw - 2 * var(--spacing-4));
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  padding: 22px 28px 24px;
+  border-radius: 14px;
+  background: var(--color-background-popover);
+  box-shadow:
+    0 1px 2px rgba(26, 26, 26, 0.05),
+    0 24px 48px -16px rgba(26, 26, 26, 0.24),
+    0 0 0 1px rgba(0, 0, 0, 0.08);
+  animation: cl-carry-in 160ms ease-out both;
+}
+
+/* Its line comes above the virtual rows after it. */
+.cl-transcript > div > div:has(.cl-redo) {
+  z-index: 3;
+}
+
+.cl-redo__question {
+  margin: 0;
+  font-family: var(--font-family-heading);
+  font-size: 22px;
+  font-weight: var(--font-weight-medium);
+  letter-spacing: -0.02em;
+}
+
+.cl-redo__text {
+  margin: 0;
+  font-size: 17px;
+  line-height: 1.6;
+  text-align: center;
+}
+
+.cl-redo__yesno {
+  display: flex;
+  align-items: center;
+  gap: 32px;
+  margin-top: 4px;
+}
+
+.cl-redo .cl-redo__no {
+  width: 48px;
+  height: 48px;
+}
+
+.cl-redo .cl-redo__yes {
+  width: 60px;
+  height: 60px;
+}
+
+/* « Corrections »: those to take back first, then those in force. */
+.cl-history__redo {
+  display: flex;
+  flex-direction: column;
+  padding-bottom: 8px;
+  margin-bottom: 2px;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.cl-history__kicker {
+  margin: 6px 0 0;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  color: var(--color-accent);
+}
+
+.cl-history__go {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 36px;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: 14px;
+  color: var(--color-text-primary);
+  text-align: start;
+  cursor: pointer;
+}
+
+/* Its hover reaches 8 px past the text, drawn apart: a negative margin would make the
+   list scroll sideways. */
+.cl-history__go::before {
+  content: "";
+  position: absolute;
+  inset: 0 -8px;
+  z-index: -1;
+  border-radius: 8px;
+}
+
+.cl-history__go:hover::before {
+  background: var(--color-background-muted);
+}
+
+.cl-history__go time {
+  flex: none;
+  width: 38px;
+  color: var(--color-accent);
+  font-variant-numeric: tabular-nums;
+}
+
+.cl-history__go span {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cl-history__go svg {
+  flex: none;
+  color: var(--color-text-secondary);
+}
+
+.cl-history__said {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  margin-inline-end: 8px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  background: #e9e9e9;
+  background: color-mix(in srgb, var(--color-text-primary) 9%, var(--color-background-surface));
+  color: var(--color-text-primary);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cl-carry,
+  .cl-carry[data-leaving],
+  .cl-redo {
+    animation: none;
+  }
+}
+
+/* Room for the hover of a correction to take back, inside the list's own scroll box. */
+.cl-pop:has(.cl-history__redo) {
+  margin-inline: -8px;
+  padding-inline: 8px;
+}
+
+/* The mark's live region (WebKit may drop the role of a box with display: contents). */
+.cl-carry__live {
+  display: inline-flex;
+  align-items: center;
+}
+
+/* Empty, it stays (to be heard when filled) without adding the row's gap. */
+.cl-carry__live:empty {
+  margin-inline-end: calc(-1 * var(--spacing-3));
+}

@@ -6,6 +6,7 @@
 import type {
   CorrectedView,
   Marker,
+  NotCarried,
   Person,
   Phase,
   PhaseKind,
@@ -622,4 +623,14 @@ export function askFor(
 /** A measured peak (dBFS) as a bar's height, 0 to 1: the last 60 dB shown, silence flat. */
 export function waveHeight(db: number): number {
   return Math.min(1, Math.max(0, (db + 60) / 60));
+}
+
+/** Corrections not carried over, by the line where they would be taken back (ADR 0097):
+ *  several can fall on one line (a line corrected twice, two old lines now one), none is
+ *  hidden. Those with no such line are left out: they are listed in « Versions ». */
+export function redoByLine(notCarried: readonly NotCarried[]): Map<number, NotCarried[]> {
+  const lines = new Map<number, NotCarried[]>();
+  for (const c of notCarried)
+    if (c.turn != null) lines.set(c.turn, [...(lines.get(c.turn) ?? []), c]);
+  return lines;
 }

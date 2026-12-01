@@ -1,15 +1,12 @@
-import {
-  memo,
-  useEffect,
-  useLayoutEffect,
-  useRef,
-  useState,
-} from "react";
+import { memo, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Popover } from "@astryxdesign/core/Popover";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import {
   BookmarkPlus,
+  Check,
   Flag,
+  Pencil,
+  X,
   PenLine,
   Star,
   ChevronRight,
@@ -22,6 +19,7 @@ import { motion } from "motion/react";
 import { ServiceError } from "../api.ts";
 import type {
   EditRequest,
+  NotCarried,
   Person,
   PhaseKind,
   Speaker,
@@ -65,6 +63,14 @@ export interface Editing {
   showSpeaker: (label: string) => void;
   /** The chapters are being written (ADR 0061): shown, not changed until they are set. */
   chaptersProvisional: boolean;
+  /** Corrections not carried over to this version, by the line that covers their passage
+   *  (ADR 0097): a mark there, and « Remettre votre correction ? ». */
+  toRedo: ReadonlyMap<number, NotCarried[]>;
+  /** The one whose question is open, by its id. */
+  asking: number | null;
+  ask: (editId: number | null) => void;
+  /** Yes puts it back on the line, no leaves it; null closes the question undecided. */
+  answer: (editId: number, putBack: boolean | null) => Promise<void>;
 }
 
 /** Refused because the version shown changed meanwhile: nothing was written, and the page
@@ -226,15 +232,25 @@ function LineVoices({
                 aria-disabled={v.label === speaker.label || undefined}
                 onClick={() => v.label !== speaker.label && onGive(v.label!)}
               >
-                <span className="cl-dot" style={{ background: inkOf(v) }} aria-hidden />
+                <span
+                  className="cl-dot"
+                  style={{ background: inkOf(v) }}
+                  aria-hidden
+                />
                 <span className="cl-spacepick__what">{speakerTitle(v)}</span>
-                <span className="cl-who__time">{formatDuration(v.seconds)}</span>
+                <span className="cl-who__time">
+                  {formatDuration(v.seconds)}
+                </span>
               </button>
             </li>
           ))}
       </ul>
       {speaker.label !== null && (
-        <button type="button" className="cl-spacepick__item cl-linevoices__rename" onClick={onRename}>
+        <button
+          type="button"
+          className="cl-spacepick__item cl-linevoices__rename"
+          onClick={onRename}
+        >
           Renommer toute la voix de {speaker.name}…
         </button>
       )}
@@ -394,6 +410,10 @@ const TurnLine = memo(function TurnLine({
       .catch(() => undefined);
   };
   const suggestions = turn.words.filter((w) => w.suggestion);
+  // Several may fall on this line: the one asked, else the first.
+  const redos = editing.toRedo.get(turn.index);
+  const redo = redos?.find((c) => c.edit_id === editing.asking) ?? redos?.[0];
+  const mark = useRef<HTMLButtonElement>(null);
 
   const applyGlossary = () => {
     const text = turn.words.map((w) => w.suggestion ?? w.text).join(" ");
@@ -405,7 +425,8 @@ const TurnLine = memo(function TurnLine({
   return (
     <div
       className="cl-turn"
-      data-continued={row.continued || undefined}
+      // A line with a correction to take back says its name: the mark goes after it.
+      data-continued={(row.continued && !redo) || undefined}
       data-current={isCurrent || undefined}
       data-selected={isSelected || undefined}
     >
@@ -455,10 +476,31 @@ const TurnLine = memo(function TurnLine({
             >
               {speaker.name}
               {speaker.played_by && (
-                <span className="cl-name__played"> · joué par {speaker.played_by}</span>
+                <span className="cl-name__played">
+                  {" "}
+                  · joué par {speaker.played_by}
+                </span>
               )}
             </button>
           </Popover>
+          {redo && (
+            <button
+              type="button"
+              ref={mark}
+              className="cl-redo__mark"
+              aria-label="Une correction à reprendre"
+              title="Une correction à reprendre"
+              aria-haspopup="dialog"
+              aria-expanded={editing.asking === redo.edit_id}
+              onClick={() =>
+                editing.ask(
+                  editing.asking === redo.edit_id ? null : redo.edit_id,
+                )
+              }
+            >
+              <Pencil size={10} strokeWidth={2.25} aria-hidden />
+            </button>
+          )}
           {!speaker.named && speaker.label !== null && (
             <button
               type="button"
@@ -511,10 +553,103 @@ const TurnLine = memo(function TurnLine({
           </span>
         </div>
         <EditableText turn={turn} currentWord={currentWord} editing={editing} />
+        {redo && editing.asking === redo.edit_id && (
+          <PutBackQuestion
+            item={redo}
+            answer={editing.answer}
+            // Closed (answered or not): the focus goes back to the line's mark, if still there.
+            onClosed={() => mark.current?.focus({ preventScroll: true })}
+          />
+        )}
       </div>
     </div>
   );
 });
+
+/** « Remettre votre correction ? » under the line that covers its passage (ADR 0097): what
+ *  was typed on the previous version, then no and yes, drawn like « C'est Marie ? ». It
+ *  floats, nothing moves. Enter is yes; Escape closes it, the correction stays to take back. */
+function PutBackQuestion({
+  item,
+  answer,
+  onClosed,
+}: {
+  item: NotCarried;
+  answer: Editing["answer"];
+  onClosed: () => void;
+}) {
+  const [busy, setBusy] = useState(false);
+  const yes = useRef<HTMLButtonElement>(null);
+  const sheet = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    yes.current?.focus({ preventScroll: true });
+    // After the line is brought to the centre: the whole question in sight, above the player.
+    const timer = window.setTimeout(
+      () =>
+        sheet.current?.scrollIntoView({
+          block: "nearest",
+          behavior: matchMedia("(prefers-reduced-motion: reduce)").matches
+            ? "auto"
+            : "smooth",
+        }),
+      120,
+    );
+    return () => window.clearTimeout(timer);
+  }, [item.edit_id]);
+  const reply = (putBack: boolean | null) => async () => {
+    setBusy(true);
+    try {
+      await answer(item.edit_id, putBack);
+    } finally {
+      setBusy(false);
+      // Unmounted by now, or open on the next one: the focus was in it, give it back.
+      window.setTimeout(() => {
+        if (!document.activeElement || document.activeElement === document.body)
+          onClosed();
+      });
+    }
+  };
+  return (
+    <div
+      ref={sheet}
+      className="cl-redo"
+      role="dialog"
+      aria-label="Votre correction de la version précédente"
+      // The page's keys (arrows, E, N, C…) stay out while it is open: Enter answers yes
+      // on its button, Escape closes it undecided.
+      onKeyDown={(e) => {
+        e.stopPropagation();
+        if (e.key === "Escape") void reply(null)();
+      }}
+    >
+      <p className="cl-redo__question">Remettre votre correction ?</p>
+      <p className="cl-redo__text">{item.text}</p>
+      <span className="cl-redo__yesno">
+        <button
+          type="button"
+          className="cl-who__no cl-redo__no"
+          aria-label="Non, garder le texte de la nouvelle version"
+          title="Non, garder le texte de la nouvelle version"
+          disabled={busy}
+          onClick={reply(false)}
+        >
+          <X size={20} strokeWidth={1.75} />
+        </button>
+        <button
+          ref={yes}
+          type="button"
+          className="cl-who__yes cl-redo__yes"
+          aria-label="Oui, remettre ma correction (Entrée)"
+          title="Oui, remettre ma correction (Entrée)"
+          disabled={busy}
+          onClick={reply(true)}
+        >
+          <Check size={24} strokeWidth={2} />
+        </button>
+      </span>
+    </div>
+  );
+}
 
 const KINDS: PhaseKind[] = ["scene", "discussion", "other"];
 
@@ -628,7 +763,9 @@ const PhaseHeading = memo(function PhaseHeading({
         </div>
         <div className="cl-chapter__body">
           <span className="cl-chapter__rule" aria-hidden />
-          {editing.theatre && <span className="cl-chapter__kind">{KIND_LABEL[phase.kind]}</span>}
+          {editing.theatre && (
+            <span className="cl-chapter__kind">{KIND_LABEL[phase.kind]}</span>
+          )}
           <span className="cl-chapter__title">
             {phase.title || "Chapitre sans titre"}
           </span>
@@ -682,64 +819,64 @@ const PhaseHeading = memo(function PhaseHeading({
         )}
         <span className="cl-chapter__rule" aria-hidden />
         {(editing.theatre || !opensSession) && (
-        <Popover
-          isOpen={menu}
-          onOpenChange={setMenu}
-          label="Ce chapitre"
-          width={260}
-          content={
-            <ul className="cl-namepanel__list" aria-label="Ce chapitre">
-              {(editing.theatre ? KINDS : []).map((kind) => (
-                <li key={kind}>
-                  <button
-                    type="button"
-                    className="cl-namepanel__person"
-                    aria-current={kind === phase.kind || undefined}
-                    disabled={kind === phase.kind}
-                    onClick={() =>
-                      change({
-                        kind: "set_phase",
-                        turn: phase.turn,
-                        phase_kind: kind,
-                      })
-                    }
-                  >
-                    <span
-                      className="cl-chapter__swatch"
-                      data-kind={kind}
-                      aria-hidden
-                    />
-                    <span>{KIND_LABEL[kind]}</span>
-                  </button>
-                </li>
-              ))}
-              {!opensSession && (
-                <li>
-                  <button
-                    type="button"
-                    className="cl-namepanel__person"
-                    onClick={() =>
-                      change({ kind: "remove_phase", turn: phase.turn })
-                    }
-                    title="Ses répliques rejoignent le chapitre précédent"
-                  >
-                    <span />
-                    <span>Retirer cette coupure</span>
-                  </button>
-                </li>
-              )}
-            </ul>
-          }
-        >
-          <button
-            type="button"
-            className="cl-iconbtn cl-chapter__menu"
-            aria-label="Changer ce chapitre"
-            title="Changer ce chapitre"
+          <Popover
+            isOpen={menu}
+            onOpenChange={setMenu}
+            label="Ce chapitre"
+            width={260}
+            content={
+              <ul className="cl-namepanel__list" aria-label="Ce chapitre">
+                {(editing.theatre ? KINDS : []).map((kind) => (
+                  <li key={kind}>
+                    <button
+                      type="button"
+                      className="cl-namepanel__person"
+                      aria-current={kind === phase.kind || undefined}
+                      disabled={kind === phase.kind}
+                      onClick={() =>
+                        change({
+                          kind: "set_phase",
+                          turn: phase.turn,
+                          phase_kind: kind,
+                        })
+                      }
+                    >
+                      <span
+                        className="cl-chapter__swatch"
+                        data-kind={kind}
+                        aria-hidden
+                      />
+                      <span>{KIND_LABEL[kind]}</span>
+                    </button>
+                  </li>
+                ))}
+                {!opensSession && (
+                  <li>
+                    <button
+                      type="button"
+                      className="cl-namepanel__person"
+                      onClick={() =>
+                        change({ kind: "remove_phase", turn: phase.turn })
+                      }
+                      title="Ses répliques rejoignent le chapitre précédent"
+                    >
+                      <span />
+                      <span>Retirer cette coupure</span>
+                    </button>
+                  </li>
+                )}
+              </ul>
+            }
           >
-            <Ellipsis size={14} strokeWidth={1.75} />
-          </button>
-        </Popover>
+            <button
+              type="button"
+              className="cl-iconbtn cl-chapter__menu"
+              aria-label="Changer ce chapitre"
+              title="Changer ce chapitre"
+            >
+              <Ellipsis size={14} strokeWidth={1.75} />
+            </button>
+          </Popover>
         )}
       </div>
     </div>

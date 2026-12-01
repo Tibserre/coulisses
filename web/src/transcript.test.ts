@@ -4,6 +4,7 @@ import { test } from "node:test";
 import type { CorrectedView, Person, Speaker, Word } from "./api.ts";
 import {
   changesChapters,
+  redoByLine,
   nearestLine,
   waveHeight,
   turnSeconds,
@@ -189,6 +190,7 @@ test("the staleness key follows corrections, undo, redo and a new run", () => {
     undone_by: null,
     redone: false,
     turn: 0,
+    already: false,
   });
   const before = liveEditsKey({ run_id: "r1", edits: [edit(1)] });
   const corrected = liveEditsKey({ run_id: "r1", edits: [edit(1), edit(2)] });
@@ -671,4 +673,13 @@ test("a measured peak as a bar's height", () => {
   assert.equal(waveHeight(-30), 0.5);
   assert.equal(waveHeight(-120), 0);
   assert.equal(waveHeight(3), 1);
+});
+
+test("redoByLine keeps every correction to take back, several on one line", () => {
+  const item = (edit_id: number, turn: number | null) => ({
+    edit_id, description: "", reason: "", at_s: null, text: "t", partial: false, turn,
+  });
+  const lines = redoByLine([item(1, 4), item(2, null), item(3, 4), item(4, 7)]);
+  assert.deepEqual([...lines.keys()], [4, 7]);
+  assert.deepEqual(lines.get(4)!.map((c) => c.edit_id), [1, 3]);
 });

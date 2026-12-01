@@ -23,6 +23,7 @@ import {
   type EditRequest,
   type CorrectedView,
   type Language,
+  type NotCarried,
   type Person,
   type PhasesStatus,
   type Project,
@@ -48,9 +49,12 @@ import {
 import { Dialog, DialogHeader } from "@astryxdesign/core/Dialog";
 import {
   BatteryMedium,
+  Check,
   ChevronDown,
+  ChevronRight,
   Folder,
   Hourglass,
+  Pencil,
 } from "lucide-react";
 import {
   ProcessingOutline,
@@ -90,6 +94,7 @@ import {
   buildModel,
   changesChapters,
   focusModel,
+  redoByLine,
   voiceTurns,
   voicesToName,
   liveEditsKey,
@@ -526,6 +531,55 @@ export function SessionPage({
     [id, viewRun, refused, provisional],
   );
 
+  // Corrections not carried over to the version shown (ADR 0097): each one is taken back
+  // or left at its passage, one after the other.
+  const [asking, setAsking] = useState<number | null>(null);
+  useEffect(() => setAsking(null), [viewRun]);
+  const notCarried = view?.carryover?.not_carried;
+  const toRedo = useMemo(() => redoByLine(notCarried ?? []), [notCarried]);
+  const goToRedo = useCallback(
+    (item: NotCarried, at: CorrectedView) => {
+      setCorrectionsOpen(false);
+      // No line covers its passage (a voice, a chapter): listed in « Versions », as before.
+      if (item.turn == null) {
+        setAsking(null);
+        openVersions("non-reportees");
+        return;
+      }
+      setAsking(item.edit_id);
+      const start = at.turns.find((t) => t.index === item.turn)?.start;
+      // shortcut: brought into view by the player; an audio deleted since does not scroll.
+      if (start != null) pb.seek(start, false);
+    },
+    // openVersions only sets state: left out, it would change at each render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [pb],
+  );
+  const answer = useCallback(
+    async (editId: number, putBack: boolean | null) => {
+      if (putBack === null || !viewRun) {
+        setAsking(null);
+        return;
+      }
+      try {
+        const next = await (putBack ? api.putBack : api.dismissCarry)(
+          id,
+          editId,
+          viewRun,
+        );
+        setView(next);
+        setEditError(null);
+        const following = next.carryover?.not_carried.find((c) => c.turn != null);
+        if (following) goToRedo(following, next);
+        else setAsking(null);
+      } catch (e) {
+        setAsking(null);
+        refused(e);
+      }
+    },
+    [id, viewRun, refused, goToRedo],
+  );
+
   const theatre =
     spaces.find((s) => s.id === detail?.session.space_id)?.theatre ?? false;
   const editing: Editing = useMemo(
@@ -564,6 +618,10 @@ export function SessionPage({
       },
       setTyping,
       chaptersProvisional: provisional,
+      toRedo,
+      asking,
+      ask: setAsking,
+      answer,
       showSpeaker: (label: string) => setFocus(label),
       toggleFolded: (turn: number) =>
         setFolded((before) => {
@@ -587,6 +645,9 @@ export function SessionPage({
       provisional,
       guide,
       theatre,
+      toRedo,
+      asking,
+      answer,
     ],
   );
 
@@ -1009,16 +1070,25 @@ export function SessionPage({
                   ))}
                 </div>
                 <span className="cl-review__viewtools">
-                  {reading === "transcript" && view.edits.length > 0 && (
+                  {reading === "transcript" && (
+                    <CarryoverMark
+                      view={view}
+                      onGo={(item) => goToRedo(item, view)}
+                    />
+                  )}
+                  {reading === "transcript" &&
+                    (view.edits.length > 0 || toRedoList(view).length > 0) && (
                     <Popover
                       isOpen={correctionsOpen}
                       onOpenChange={setCorrectionsOpen}
                       label="Corrections"
-                      width={340}
+                      width={400}
                       content={
                         <div className="cl-pop">
                           <CorrectionsHistory
                             edits={view.edits}
+                            toRedo={toRedoList(view)}
+                            onGo={(item) => goToRedo(item, view)}
                             onUndo={async (editId) => {
                               try {
                                 setView(
@@ -1139,9 +1209,7 @@ export function SessionPage({
                   )}
                   <RerunNotices
                     detail={detail}
-                    view={view}
                     onResume={resume}
-                    onShowList={() => openVersions("non-reportees")}
                     onAskStop={() => setMenuRequest("stop")}
                   />
                 </div>
@@ -1423,30 +1491,110 @@ function carryoverSeen(runId: string): boolean {
   try {
     return window.localStorage.getItem(SEEN_KEY + runId) === "1";
   } catch {
-    return false; // storage blocked: the notice shows again, nothing is lost
+    return false; // storage blocked: the mark shows again, nothing is lost
   }
 }
 
-/** Above the transcript, while a stage is run again and once it is: the version shown
- *  stays until the new one is complete (in progress, or stopped with its error and
- *  « Reprendre »), then what was carried over to the new one, and what was not (P8). */
+function markCarryoverSeen(runId: string): void {
+  try {
+    window.localStorage.setItem(SEEN_KEY + runId, "1");
+  } catch {
+    // Storage blocked: said again next time.
+  }
+}
+
+/** What is left to take back from the previous version (ADR 0097), not left by the user. */
+function toRedoList(view: CorrectedView): NotCarried[] {
+  return view.carryover?.not_carried ?? [];
+}
+
+/** Before « N corrections », once a new version arrives (ADR 0097): all were kept, said
+ *  for a while; or how many are left to take back, a button to the first, until none is. */
+function CarryoverMark({
+  view,
+  onGo,
+}: {
+  view: CorrectedView;
+  onGo: (item: NotCarried) => void;
+}) {
+  // All kept at arrival: said once per version, then it goes by itself (6 s) or at the
+  // first scroll. Decided apart from the timers: run twice, the decision holds.
+  const [kept, setKept] = useState<{ run: string; count: number } | null>(null);
+  const [leaving, setLeaving] = useState(false);
+  const runId = view.run_id;
+  const arrival = view.carryover;
+  useEffect(() => {
+    if (!arrival || arrival.not_carried.length || arrival.carried === 0) return;
+    if (carryoverSeen(runId)) return;
+    markCarryoverSeen(runId);
+    setLeaving(false);
+    setKept({ run: runId, count: arrival.carried });
+    // Read once per version, at its arrival.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [runId]);
+  const showing = kept?.run === runId;
+  useEffect(() => {
+    if (!showing) return;
+    let gone = 0;
+    // Faded out in 400 ms, then gone (at once under reduced motion: no animation to end).
+    const leave = () => {
+      window.removeEventListener("scroll", leave, { capture: true });
+      setLeaving(true);
+      gone = window.setTimeout(() => setKept(null), 400);
+    };
+    const timer = window.setTimeout(leave, 6000);
+    window.addEventListener("scroll", leave, { capture: true });
+    return () => {
+      window.clearTimeout(timer);
+      window.clearTimeout(gone);
+      window.removeEventListener("scroll", leave, { capture: true });
+    };
+  }, [showing]);
+  const missing = toRedoList(view);
+  // A live region present before its content, so that the arrival is said.
+  return (
+    <span role="status" className="cl-carry__live">
+      {missing.length ? (
+        <button
+          type="button"
+          className="cl-carry"
+          data-todo
+          onClick={() => onGo(missing.find((c) => c.turn != null) ?? missing[0])}
+        >
+          <i>
+            <Pencil size={10} strokeWidth={2.25} aria-hidden />
+          </i>
+          Nouvelle version ·{" "}
+          {plural(missing.length, "correction à reprendre", "corrections à reprendre")}
+          <ChevronRight size={14} strokeWidth={1.75} aria-hidden />
+        </button>
+      ) : kept && showing ? (
+        <span className="cl-carry" data-leaving={leaving || undefined}>
+          <i>
+            <Check size={11} strokeWidth={3} aria-hidden />
+          </i>
+          Nouvelle version ·{" "}
+          {kept.count === 1 ? "votre correction y est" : `vos ${kept.count} corrections y sont`}
+        </span>
+      ) : null}
+    </span>
+  );
+}
+
+/** Above the transcript, while a stage is run again: the version shown stays until the new
+ *  one is complete (in progress, or stopped with its error and « Reprendre »). What was
+ *  carried over is said by the mark before the corrections (ADR 0097). */
 function RerunNotices({
   detail,
-  view,
   onResume,
-  onShowList,
   onAskStop,
 }: {
   detail: SessionDetail;
-  view: CorrectedView;
   onResume: (attendees?: number) => Promise<void>;
-  onShowList: () => void;
   onAskStop: () => void;
 }) {
   const dev = useDevMode();
-  const [seen, setSeen] = useState(() => carryoverSeen(view.run_id));
   const [error, setError] = useState<string | null>(null);
-  useEffect(() => setSeen(carryoverSeen(view.run_id)), [view.run_id]);
   const { session, rerun } = detail;
   useEffect(() => setError(null), [session.job_state]);
   const notices: ReactNode[] = [];
@@ -1507,42 +1655,6 @@ function RerunNotices({
             }
             clickAction={resume}
           />
-        }
-      />,
-    );
-  }
-  const carried = view.carryover;
-  if (carried && !seen) {
-    const missing = carried.not_carried.length;
-    const done = plural(
-      carried.carried,
-      "correction reportée",
-      "corrections reportées",
-    );
-    const dismiss = () => {
-      try {
-        window.localStorage.setItem(SEEN_KEY + view.run_id, "1");
-      } catch {
-        // Storage blocked: hidden for this page only.
-      }
-      setSeen(true);
-    };
-    notices.push(
-      <Banner
-        key="carried"
-        status={missing ? "warning" : "success"}
-        title="Nouvelle version"
-        description={
-          missing
-            ? `${done} depuis la version précédente ; ${plural(missing, "est", "sont")} à reprendre à la main.`
-            : `${done} depuis la version précédente.`
-        }
-        isDismissable
-        onDismiss={dismiss}
-        endContent={
-          missing ? (
-            <Button size="sm" label="Voir la liste" onClick={onShowList} />
-          ) : undefined
         }
       />,
     );

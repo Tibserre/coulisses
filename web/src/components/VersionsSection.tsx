@@ -128,7 +128,7 @@ export function VersionsSection({
           </li>
         ))}
       </ol>
-      {carryover && carryover.not_carried.length > 0 && (
+      {carryover && carryover.not_carried.some((c) => c.turn == null) && (
         <NotCarriedList carryover={carryover} onSeek={onSeek} />
       )}
       <div>
@@ -162,8 +162,9 @@ export function VersionsSection({
   );
 }
 
-/** What could not be carried over to the version shown, with why: listed, never dropped
- *  (P8). A click on the time goes to the passage, to correct it again by hand. */
+/** What could not be carried over to the version shown and has no line to be taken back
+ *  at (a voice, a chapter, a line with no equivalent), with why: listed, never dropped
+ *  (P8). Those with a line are asked at their passage (ADR 0097). */
 export function NotCarriedList({
   carryover,
   onSeek,
@@ -171,21 +172,14 @@ export function NotCarriedList({
   carryover: Carryover;
   onSeek: (seconds: number) => void;
 }) {
+  const listed = carryover.not_carried.filter((c) => c.turn == null);
   return (
     <div className="cl-notcarried" id="non-reportees">
       <Text weight="medium">
-        {plural(
-          carryover.not_carried.length,
-          "correction à reprendre",
-          "corrections à reprendre",
-        )}
-      </Text>
-      <Text type="supporting">
-        Elles restent sur la version précédente. Reprenez-les ici à la main si
-        besoin.
+        {plural(listed.length, "correction à reprendre", "corrections à reprendre")}
       </Text>
       <ol className="cl-notcarried__list">
-        {carryover.not_carried.map((c) => (
+        {listed.map((c) => (
           <NotCarriedItem key={c.edit_id} item={c} onSeek={onSeek} />
         ))}
       </ol>

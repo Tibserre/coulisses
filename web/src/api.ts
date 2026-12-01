@@ -688,6 +688,9 @@ export interface NotCarried {
   text: string | null;
   /** Carried for some of its lines only; the reason says how many. */
   partial: boolean;
+  /** The line of the version shown that covers its passage, where « Remettre votre
+   *  correction ? » is asked (ADR 0097); null for a voice, a chapter, or no such line. */
+  turn: number | null;
 }
 
 export interface Carryover {
@@ -826,6 +829,8 @@ export interface EditInfo {
   redone: boolean;
   /** For a text correction: the line it corrects. */
   turn: number | null;
+  /** Carried over, and the new version already writes it: nothing to undo (ADR 0097). */
+  already: boolean;
 }
 
 export interface CorrectedView {
@@ -1067,6 +1072,18 @@ export const api = {
     send<CorrectedView>(
       "POST",
       `${sessionPath(id)}/corrections/${editId}/retablir${versionQuery(version)}`,
+    ),
+  // A correction not carried over to the version shown (ADR 0097): put back on its line…
+  putBack: (id: string, editId: number, version: string) =>
+    send<CorrectedView>(
+      "POST",
+      `${sessionPath(id)}/a-reprendre/${editId}/remettre${versionQuery(version)}`,
+    ),
+  // …or left, by the user's decision: it stays on the previous version.
+  dismissCarry: (id: string, editId: number, version: string) =>
+    send<CorrectedView>(
+      "POST",
+      `${sessionPath(id)}/a-reprendre/${editId}/ecarter${versionQuery(version)}`,
     ),
   resetText: (id: string, turn: number, version: string) =>
     send<CorrectedView>(
