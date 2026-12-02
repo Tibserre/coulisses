@@ -27,9 +27,17 @@ import type {
 } from "../api.ts";
 import { formatClock, formatDuration, plural } from "../format.ts";
 import { speakerInk } from "../theme/shared.ts";
-import type { PhaseRow, ReviewModel, Row, TurnRow } from "../transcript.ts";
+import type {
+  PhaseRow,
+  PlaceRow,
+  RestoredRow,
+  ReviewModel,
+  Row,
+  TurnRow,
+} from "../transcript.ts";
 import {
   KIND_LABEL,
+  UNKNOWN,
   isDoubtful,
   speakerTitle,
   wordTip,
@@ -556,6 +564,8 @@ const TurnLine = memo(function TurnLine({
         {redo && editing.asking === redo.edit_id && (
           <PutBackQuestion
             item={redo}
+            line={false}
+            speaker={null}
             answer={editing.answer}
             // Closed (answered or not): the focus goes back to the line's mark, if still there.
             onClosed={() => mark.current?.focus({ preventScroll: true })}
@@ -571,10 +581,16 @@ const TurnLine = memo(function TurnLine({
  *  floats, nothing moves. Enter is yes; Escape closes it, the correction stays to take back. */
 function PutBackQuestion({
   item,
+  line,
+  speaker,
   answer,
   onClosed,
 }: {
   item: NotCarried;
+  /** The line itself is gone: « Remettre cette réplique ? », its voice above its text. */
+  line: boolean;
+  /** That line's voice; null when the service does not say it (no name shown). */
+  speaker: Speaker | null;
   answer: Editing["answer"];
   onClosed: () => void;
 }) {
@@ -596,6 +612,12 @@ function PutBackQuestion({
     );
     return () => window.clearTimeout(timer);
   }, [item.edit_id]);
+  const noLabel = line
+    ? "Non, laisser la nouvelle version sans cette réplique"
+    : "Non, garder le texte de la nouvelle version";
+  const yesLabel = line
+    ? "Oui, remettre cette réplique (Entrée)"
+    : "Oui, remettre ma correction (Entrée)";
   const reply = (putBack: boolean | null) => async () => {
     setBusy(true);
     try {
@@ -614,7 +636,11 @@ function PutBackQuestion({
       ref={sheet}
       className="cl-redo"
       role="dialog"
-      aria-label="Votre correction de la version précédente"
+      aria-label={
+        line
+          ? "Votre réplique de la version précédente"
+          : "Votre correction de la version précédente"
+      }
       // The page's keys (arrows, E, N, C…) stay out while it is open: Enter answers yes
       // on its button, Escape closes it undecided.
       onKeyDown={(e) => {
@@ -622,14 +648,25 @@ function PutBackQuestion({
         if (e.key === "Escape") void reply(null)();
       }}
     >
-      <p className="cl-redo__question">Remettre votre correction ?</p>
+      <p className="cl-redo__question">
+        {line ? "Remettre cette réplique ?" : "Remettre votre correction ?"}
+      </p>
+      {speaker && (
+        <p
+          className="cl-name cl-redo__who"
+          data-unnamed={!speaker.named || undefined}
+          style={{ color: inkOf(speaker) }}
+        >
+          {speaker.name}
+        </p>
+      )}
       <p className="cl-redo__text">{item.text}</p>
       <span className="cl-redo__yesno">
         <button
           type="button"
           className="cl-who__no cl-redo__no"
-          aria-label="Non, garder le texte de la nouvelle version"
-          title="Non, garder le texte de la nouvelle version"
+          aria-label={noLabel}
+          title={noLabel}
           disabled={busy}
           onClick={reply(false)}
         >
@@ -639,14 +676,96 @@ function PutBackQuestion({
           ref={yes}
           type="button"
           className="cl-who__yes cl-redo__yes"
-          aria-label="Oui, remettre ma correction (Entrée)"
-          title="Oui, remettre ma correction (Entrée)"
+          aria-label={yesLabel}
+          title={yesLabel}
           disabled={busy}
           onClick={reply(true)}
         >
           <Check size={24} strokeWidth={2} />
         </button>
       </span>
+    </div>
+  );
+}
+
+/** Where a line the new version does not have was (ADR 0097): its time and the mark only,
+ *  between its two neighbours; « Remettre cette réplique ? » under it. */
+function PlaceLine({
+  row,
+  onSeek,
+  editing,
+  speaker,
+}: {
+  row: PlaceRow;
+  onSeek: (t: number) => void;
+  editing: Editing;
+  speaker: Speaker | null;
+}) {
+  const { item } = row;
+  const mark = useRef<HTMLButtonElement>(null);
+  const open = editing.asking === item.edit_id;
+  return (
+    <div className="cl-turn">
+      <div className="cl-turn__margin">
+        <TimeLink t={row.start} isCurrent={false} onSeek={onSeek} />
+      </div>
+      <div className="cl-turn__body">
+        <div className="cl-turn__head">
+          <button
+            type="button"
+            ref={mark}
+            className="cl-redo__mark"
+            data-alone
+            aria-label="Une réplique à reprendre"
+            title="Une réplique à reprendre"
+            aria-haspopup="dialog"
+            aria-expanded={open}
+            onClick={() => editing.ask(open ? null : item.edit_id)}
+          >
+            <Pencil size={10} strokeWidth={2.25} aria-hidden />
+          </button>
+        </div>
+        {open && (
+          <PutBackQuestion
+            item={item}
+            line
+            speaker={speaker}
+            answer={editing.answer}
+            onClosed={() => mark.current?.focus({ preventScroll: true })}
+          />
+        )}
+      </div>
+    </div>
+  );
+}
+
+/** A line put back by the user (ADR 0097): read like the others. It has no measured words
+ *  and is neither corrected nor given to another voice: it is undone from « Corrections ». */
+function RestoredLine({
+  row,
+  onSeek,
+}: {
+  row: RestoredRow;
+  onSeek: (t: number) => void;
+}) {
+  const { restored, speaker } = row;
+  return (
+    <div className="cl-turn">
+      <div className="cl-turn__margin">
+        <TimeLink t={restored.start} isCurrent={false} onSeek={onSeek} />
+      </div>
+      <div className="cl-turn__body">
+        <div className="cl-turn__head">
+          <span
+            className="cl-name"
+            data-unnamed={!speaker.named || undefined}
+            style={{ color: inkOf(speaker) }}
+          >
+            {speaker.name}
+          </span>
+        </div>
+        <p className="cl-words">{restored.text}</p>
+      </div>
     </div>
   );
 }
@@ -985,6 +1104,19 @@ export function TranscriptView({
                     {row.note.text}
                   </span>
                 </div>
+              ) : row.kind === "restored" ? (
+                <RestoredLine row={row} onSeek={pb.seek} />
+              ) : row.kind === "place" ? (
+                <PlaceLine
+                  row={row}
+                  onSeek={pb.seek}
+                  editing={editing}
+                  speaker={
+                    row.item.speaker === undefined
+                      ? null
+                      : (model.speakerOf.get(row.item.speaker) ?? UNKNOWN)
+                  }
+                />
               ) : row.kind === "others" ? (
                 <div className="cl-others">
                   {plural(

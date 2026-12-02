@@ -5,6 +5,7 @@ import type { CorrectedView, Person, Speaker, Word } from "./api.ts";
 import {
   changesChapters,
   redoByLine,
+  atPassage,
   nearestLine,
   waveHeight,
   turnSeconds,
@@ -682,4 +683,44 @@ test("redoByLine keeps every correction to take back, several on one line", () =
   const lines = redoByLine([item(1, 4), item(2, null), item(3, 4), item(4, 7)]);
   assert.deepEqual([...lines.keys()], [4, 7]);
   assert.deepEqual(lines.get(4)!.map((c) => c.edit_id), [1, 3]);
+});
+
+test("a line put back and the place of one to put back sit between the lines, by time", () => {
+  const view: CorrectedView = {
+    ...VIEW,
+    restored: [
+      { edit_id: 7, after: 1, start: 6, end: 7, speaker: null, text: "Remise" },
+      // At the very time of the next line: still after the line the service says.
+      { edit_id: 6, after: 0, start: 5, end: 5.5, speaker: null, text: "Avant" },
+    ],
+    carryover: {
+      from_run_id: "r0",
+      carried: 0,
+      not_carried: [
+        // No line covers it: asked at its place.
+        { edit_id: 8, description: "", reason: "", at_s: 8.5, text: "T", partial: false, turn: null },
+        // A voice: no place, listed in « Versions ».
+        { edit_id: 9, description: "", reason: "", at_s: 1, text: null, partial: false, turn: null },
+      ],
+    },
+  };
+  const rows = buildModel(view).rows;
+  assert.deepEqual(
+    rows.map((r) => r.kind),
+    ["turn", "restored", "untranscribed", "turn", "restored", "place", "turn"],
+  );
+  const restored = rows[4];
+  assert.ok(restored.kind === "restored" && restored.speaker.name === "Locuteur inconnu");
+  const after = rows[6];
+  assert.ok(after.kind === "turn" && !after.continued);
+});
+
+test("taken back at its passage on a line or at a place; a voice, or a text with no time, stays listed", () => {
+  const item = (turn: number | null, text: string | null, at_s: number | null) => ({
+    edit_id: 1, description: "", reason: "", at_s, text, partial: false, turn,
+  });
+  assert.equal(atPassage(item(3, "t", 4)), true);
+  assert.equal(atPassage(item(null, "t", 4)), true);
+  assert.equal(atPassage(item(null, null, 4)), false);
+  assert.equal(atPassage(item(null, "t", null)), false);
 });

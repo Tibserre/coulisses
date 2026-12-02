@@ -95,6 +95,7 @@ import {
   changesChapters,
   focusModel,
   redoByLine,
+  atPassage,
   voiceTurns,
   voicesToName,
   liveEditsKey,
@@ -540,14 +541,30 @@ export function SessionPage({
   const goToRedo = useCallback(
     (item: NotCarried, at: CorrectedView) => {
       setCorrectionsOpen(false);
-      // No line covers its passage (a voice, a chapter): listed in « Versions », as before.
-      if (item.turn == null) {
+      // Not taken back at its passage (a voice, a chapter): listed in « Versions ».
+      if (!atPassage(item)) {
         setAsking(null);
         openVersions("non-reportees");
         return;
       }
       setAsking(item.edit_id);
-      const start = at.turns.find((t) => t.index === item.turn)?.start;
+      // On the line covering its passage, or at the place of a line the version lacks.
+      const start =
+        item.turn == null
+          ? item.at_s
+          : at.turns.find((t) => t.index === item.turn)?.start;
+      // Its chapter opens, if folded: a place sits in the chapter of the line before it.
+      const line =
+        item.turn ??
+        at.turns.findLast((t) => t.start != null && t.start <= item.at_s!)?.index;
+      const chapter = line == null ? null : phaseOf(at.phases, line);
+      if (chapter)
+        setFolded((before) => {
+          if (!before.has(chapter.turn)) return before;
+          const next = new Set(before);
+          next.delete(chapter.turn);
+          return next;
+        });
       // shortcut: brought into view by the player; an audio deleted since does not scroll.
       if (start != null) pb.seek(start, false);
     },
@@ -569,7 +586,7 @@ export function SessionPage({
         );
         setView(next);
         setEditError(null);
-        const following = next.carryover?.not_carried.find((c) => c.turn != null);
+        const following = next.carryover?.not_carried.find(atPassage);
         if (following) goToRedo(following, next);
         else setAsking(null);
       } catch (e) {
@@ -1559,7 +1576,7 @@ function CarryoverMark({
           type="button"
           className="cl-carry"
           data-todo
-          onClick={() => onGo(missing.find((c) => c.turn != null) ?? missing[0])}
+          onClick={() => onGo(missing.find(atPassage) ?? missing[0])}
         >
           <i>
             <Pencil size={10} strokeWidth={2.25} aria-hidden />

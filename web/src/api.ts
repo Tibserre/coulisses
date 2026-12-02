@@ -691,6 +691,21 @@ export interface NotCarried {
   /** The line of the version shown that covers its passage, where « Remettre votre
    *  correction ? » is asked (ADR 0097); null for a voice, a chapter, or no such line. */
   turn: number | null;
+  /** No line covers its passage: the voice « oui » would give the line put back, in this
+   *  version (null: unknown voice). Absent from services that do not say it. */
+  speaker?: string | null;
+}
+
+/** A line the engine's run does not have, put back by the user (ADR 0097): shown after
+ *  line `after` (null: before the first), undone like any correction. */
+export interface RestoredTurn {
+  edit_id: number;
+  after: number | null;
+  /** Measured by the engine on the version it comes from; its words have no time (P2). */
+  start: number | null;
+  end: number | null;
+  speaker: string | null;
+  text: string;
 }
 
 export interface Carryover {
@@ -855,6 +870,8 @@ export interface CorrectedView {
   timed_notes: TimedNote[];
   /** Detected cuts a marker replaced, in words (developer mode). */
   phases_by_markers: string[];
+  /** Lines put back (ADR 0097), sorted by time. */
+  restored?: RestoredTurn[];
   /** Why some voices could not be compared from one session to the next (P8). */
   voices_problem?: string | null;
 }

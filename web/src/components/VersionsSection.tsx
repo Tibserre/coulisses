@@ -15,6 +15,7 @@ import type {
   Versions,
 } from "../api.ts";
 import { formatClock, formatDateTime, plural } from "../format.ts";
+import { atPassage } from "../transcript.ts";
 import { labelOf, languageWord, rerunLanguageMissing, versionLanguage } from "../languages.ts";
 import { LanguageDownloadDialog, LanguagePick, useLanguages } from "./Languages.tsx";
 import {
@@ -128,7 +129,7 @@ export function VersionsSection({
           </li>
         ))}
       </ol>
-      {carryover && carryover.not_carried.some((c) => c.turn == null) && (
+      {carryover && carryover.not_carried.some((c) => !atPassage(c)) && (
         <NotCarriedList carryover={carryover} onSeek={onSeek} />
       )}
       <div>
@@ -162,9 +163,9 @@ export function VersionsSection({
   );
 }
 
-/** What could not be carried over to the version shown and has no line to be taken back
- *  at (a voice, a chapter, a line with no equivalent), with why: listed, never dropped
- *  (P8). Those with a line are asked at their passage (ADR 0097). */
+/** What could not be carried over to the version shown and is not taken back at its
+ *  passage (a voice, a chapter), with why: listed, never dropped (P8). The others are
+ *  asked at their passage (ADR 0097). */
 export function NotCarriedList({
   carryover,
   onSeek,
@@ -172,7 +173,7 @@ export function NotCarriedList({
   carryover: Carryover;
   onSeek: (seconds: number) => void;
 }) {
-  const listed = carryover.not_carried.filter((c) => c.turn == null);
+  const listed = carryover.not_carried.filter((c) => !atPassage(c));
   return (
     <div className="cl-notcarried" id="non-reportees">
       <Text weight="medium">

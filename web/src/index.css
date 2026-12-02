@@ -7093,6 +7093,11 @@ button.cl-tree__more:hover {
   cursor: pointer;
 }
 
+/* Where a line to put back was: the mark alone, after the time. */
+.cl-redo__mark[data-alone] {
+  margin-inline-start: 0;
+}
+
 /* The question floats under the line, over the next ones: nothing moves. */
 .cl-redo {
   position: absolute;
@@ -7126,6 +7131,10 @@ button.cl-tree__more:hover {
   font-size: 22px;
   font-weight: var(--font-weight-medium);
   letter-spacing: -0.02em;
+}
+
+.cl-redo__who {
+  margin: 0 0 -8px;
 }
 
 .cl-redo__text {

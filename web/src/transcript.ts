@@ -11,6 +11,7 @@ import type {
   Phase,
   PhaseKind,
   PhasesSteps,
+  RestoredTurn,
   Speaker,
   TimedNote,
   Turn,
@@ -69,7 +70,33 @@ export interface OthersRow {
   count: number;
 }
 
-export type Row = TurnRow | GapRow | PhaseRow | MomentRow | NoteRow | OthersRow;
+/** A line put back by the user (ADR 0097): read like the others, undone from the list
+ *  of corrections. */
+export interface RestoredRow {
+  kind: "restored";
+  key: string;
+  restored: RestoredTurn;
+  speaker: Speaker;
+}
+
+/** Where a line the new version does not have was (ADR 0097): its time and a mark, where
+ *  « Remettre cette réplique ? » is asked. */
+export interface PlaceRow {
+  kind: "place";
+  key: string;
+  start: number;
+  item: NotCarried;
+}
+
+export type Row =
+  | TurnRow
+  | GapRow
+  | PhaseRow
+  | MomentRow
+  | NoteRow
+  | OthersRow
+  | RestoredRow
+  | PlaceRow;
 
 export interface ReviewModel {
   rows: Row[];
@@ -81,7 +108,7 @@ export interface ReviewModel {
   speakerOf: Map<string | null, Speaker>;
 }
 
-const UNKNOWN: Speaker = {
+export const UNKNOWN: Speaker = {
   label: null,
   number: null,
   name: "Locuteur inconnu",
@@ -120,8 +147,29 @@ export function buildModel(
     turn,
     speaker: speakerOf.get(turn.speaker) ?? UNKNOWN,
   }));
-  // Rows placed by time between the lines: untranscribed stretches, key moments, notes.
-  const gaps: (GapRow | MomentRow | NoteRow)[] = [
+  // A line put back follows the line the service says (`after`; null: before the first).
+  const restoredAfter = new Map<number | null, RestoredRow[]>();
+  for (const r of view.restored ?? [])
+    restoredAfter.set(r.after, [
+      ...(restoredAfter.get(r.after) ?? []),
+      {
+        kind: "restored",
+        key: `r${r.edit_id}`,
+        restored: r,
+        speaker: speakerOf.get(r.speaker) ?? UNKNOWN,
+      },
+    ]);
+  // Rows placed by time between the lines: untranscribed stretches, key moments, notes,
+  // and the places of lines to put back.
+  const gaps: (GapRow | MomentRow | NoteRow | PlaceRow)[] = [
+    ...(view.carryover?.not_carried ?? []).filter(hasPlace).map(
+      (c): PlaceRow => ({
+        kind: "place",
+        key: `p${c.edit_id}`,
+        start: c.at_s!,
+        item: c,
+      }),
+    ),
     ...view.untranscribed.map((g, i): GapRow => ({
       kind: "untranscribed",
       key: `g${i}`,
@@ -173,6 +221,8 @@ export function buildModel(
         opensSession: starts.phase.turn === view.turns[0]?.index,
       });
     }
+    if (!hidden && row === turnRows[0])
+      rows.push(...(restoredAfter.get(null) ?? []));
     if (!hidden) {
       const above = rows[rows.length - 1];
       const continued =
@@ -180,6 +230,7 @@ export function buildModel(
         above.turn.speaker === row.turn.speaker &&
         row.speaker.label !== null;
       rows.push(continued ? { ...row, continued } : row);
+      rows.push(...(restoredAfter.get(row.turn.index) ?? []));
     }
   }
   while (g < gaps.length) {
@@ -193,6 +244,17 @@ export function buildModel(
     timed: turnRows.filter((r) => r.turn.start != null),
     speakerOf,
   };
+}
+
+/** A line the version shown does not have: asked « Remettre cette réplique ? » at its time. */
+export function hasPlace(c: NotCarried): boolean {
+  return c.turn == null && c.text != null && c.at_s != null;
+}
+
+/** Taken back at its passage (ADR 0097), on a line or at its place; the others stay listed
+ *  in « Versions ». */
+export function atPassage(c: NotCarried): boolean {
+  return c.turn != null || hasPlace(c);
 }
 
 /** The line being heard at `time`: the last one that started before it. */
