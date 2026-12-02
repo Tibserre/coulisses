@@ -4,8 +4,10 @@ import { CheckboxInput } from "@astryxdesign/core/CheckboxInput";
 import { Heading } from "@astryxdesign/core/Heading";
 import { NumberInput } from "@astryxdesign/core/NumberInput";
 import { Text } from "@astryxdesign/core/Text";
-import type { CorrectedView, EditInfo, Person, Session } from "../api.ts";
-import { formatDateTime } from "../format.ts";
+import { Tooltip } from "@astryxdesign/core/Tooltip";
+import { Check, ChevronRight } from "lucide-react";
+import type { CorrectedView, EditInfo, NotCarried, Person, Session } from "../api.ts";
+import { formatClock, formatDateTime } from "../format.ts";
 import type { ReviewModel } from "../transcript.ts";
 
 export function KeyFigures({
@@ -134,19 +136,24 @@ export function Attendees({
   );
 }
 
-/** Every correction, latest first; undone ones stay listed (nothing is erased). */
+/** Every correction, latest first; undone ones stay listed (nothing is erased). Those not
+ *  carried over to this version come first, to take back at their passage (ADR 0097). */
 export function CorrectionsHistory({
   edits,
+  toRedo = [],
+  onGo,
   onUndo,
   onRedo,
 }: {
   edits: EditInfo[];
+  toRedo?: NotCarried[];
+  onGo?: (item: NotCarried) => void;
   onUndo: (id: number) => Promise<void>;
   onRedo: (id: number) => Promise<void>;
 }) {
   const [error, setError] = useState<string | null>(null);
   const [all, setAll] = useState(false);
-  if (edits.length === 0) return null;
+  if (edits.length === 0 && toRedo.length === 0) return null;
   const latest = [...edits].reverse();
   const listed = all ? latest : latest.slice(0, SHOWN_EDITS);
   const run = (action: () => Promise<void>) => async () => {
@@ -163,6 +170,23 @@ export function CorrectionsHistory({
         <Heading level={3}>Corrections</Heading>
         <Text type="supporting">{edits.length}</Text>
       </div>
+      {toRedo.length > 0 && (
+        <div className="cl-history__redo">
+          <p className="cl-history__kicker">À REPRENDRE · {toRedo.length}</p>
+          {toRedo.map((c) => (
+            <button
+              key={c.edit_id}
+              type="button"
+              className="cl-history__go"
+              onClick={() => onGo?.(c)}
+            >
+              <time>{c.at_s != null ? formatClock(c.at_s) : ""}</time>
+              <span>{c.text ?? c.description}</span>
+              <ChevronRight size={14} strokeWidth={1.75} aria-hidden />
+            </button>
+          ))}
+        </div>
+      )}
       <ol className="cl-history">
         {listed.map((e) => (
           <li key={e.id} data-reverted={e.reverted || undefined}>
@@ -170,7 +194,18 @@ export function CorrectionsHistory({
               <Text hasStrikethrough={e.reverted}>{e.description}</Text>
               <Text type="supporting">{formatDateTime(e.created_at)}</Text>
             </span>
-            {e.reverted && e.redone ? (
+            {e.already && !e.reverted ? (
+              <Tooltip content="La nouvelle version l'écrit déjà" placement="start">
+                <span
+                  className="cl-history__said"
+                  role="img"
+                  tabIndex={0}
+                  aria-label="La nouvelle version l'écrit déjà"
+                >
+                  <Check size={11} strokeWidth={3} aria-hidden />
+                </span>
+              </Tooltip>
+            ) : e.reverted && e.redone ? (
               <Text type="supporting">rétablie plus loin</Text>
             ) : e.reverted ? (
               <Button

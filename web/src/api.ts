@@ -688,6 +688,24 @@ export interface NotCarried {
   text: string | null;
   /** Carried for some of its lines only; the reason says how many. */
   partial: boolean;
+  /** The line of the version shown that covers its passage, where « Remettre votre
+   *  correction ? » is asked (ADR 0097); null for a voice, a chapter, or no such line. */
+  turn: number | null;
+  /** No line covers its passage: the voice « oui » would give the line put back, in this
+   *  version; null when none does (no name is shown). */
+  speaker: string | null;
+}
+
+/** A line the engine's run does not have, put back by the user (ADR 0097): shown after
+ *  line `after` (null: before the first), undone like any correction. */
+export interface RestoredTurn {
+  edit_id: number;
+  after: number | null;
+  /** Measured by the engine on the version it comes from; its words have no time (P2). */
+  start: number | null;
+  end: number | null;
+  speaker: string | null;
+  text: string;
 }
 
 export interface Carryover {
@@ -826,6 +844,8 @@ export interface EditInfo {
   redone: boolean;
   /** For a text correction: the line it corrects. */
   turn: number | null;
+  /** Carried over, and the new version already writes it: nothing to undo (ADR 0097). */
+  already: boolean;
 }
 
 export interface CorrectedView {
@@ -850,6 +870,8 @@ export interface CorrectedView {
   timed_notes: TimedNote[];
   /** Detected cuts a marker replaced, in words (developer mode). */
   phases_by_markers: string[];
+  /** Lines put back (ADR 0097), sorted by time. */
+  restored?: RestoredTurn[];
   /** Why some voices could not be compared from one session to the next (P8). */
   voices_problem?: string | null;
 }
@@ -1067,6 +1089,18 @@ export const api = {
     send<CorrectedView>(
       "POST",
       `${sessionPath(id)}/corrections/${editId}/retablir${versionQuery(version)}`,
+    ),
+  // A correction not carried over to the version shown (ADR 0097): put back on its line…
+  putBack: (id: string, editId: number, version: string) =>
+    send<CorrectedView>(
+      "POST",
+      `${sessionPath(id)}/a-reprendre/${editId}/remettre${versionQuery(version)}`,
+    ),
+  // …or left, by the user's decision: it stays on the previous version.
+  dismissCarry: (id: string, editId: number, version: string) =>
+    send<CorrectedView>(
+      "POST",
+      `${sessionPath(id)}/a-reprendre/${editId}/ecarter${versionQuery(version)}`,
     ),
   resetText: (id: string, turn: number, version: string) =>
     send<CorrectedView>(

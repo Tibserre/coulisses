@@ -4,6 +4,9 @@ import { test } from "node:test";
 import type { CorrectedView, Person, Speaker, Word } from "./api.ts";
 import {
   changesChapters,
+  redoByLine,
+  atPassage,
+  putBackVoice,
   nearestLine,
   waveHeight,
   turnSeconds,
@@ -189,6 +192,7 @@ test("the staleness key follows corrections, undo, redo and a new run", () => {
     undone_by: null,
     redone: false,
     turn: 0,
+    already: false,
   });
   const before = liveEditsKey({ run_id: "r1", edits: [edit(1)] });
   const corrected = liveEditsKey({ run_id: "r1", edits: [edit(1), edit(2)] });
@@ -671,4 +675,64 @@ test("a measured peak as a bar's height", () => {
   assert.equal(waveHeight(-30), 0.5);
   assert.equal(waveHeight(-120), 0);
   assert.equal(waveHeight(3), 1);
+});
+
+test("redoByLine keeps every correction to take back, several on one line", () => {
+  const item = (edit_id: number, turn: number | null) => ({
+    edit_id, description: "", reason: "", at_s: null, text: "t", partial: false, turn, speaker: null,
+  });
+  const lines = redoByLine([item(1, 4), item(2, null), item(3, 4), item(4, 7)]);
+  assert.deepEqual([...lines.keys()], [4, 7]);
+  assert.deepEqual(lines.get(4)!.map((c) => c.edit_id), [1, 3]);
+});
+
+test("a line put back and the place of one to put back sit between the lines, by time", () => {
+  const view: CorrectedView = {
+    ...VIEW,
+    restored: [
+      { edit_id: 7, after: 1, start: 6, end: 7, speaker: null, text: "Remise" },
+      // At the very time of the next line: still after the line the service says.
+      { edit_id: 6, after: 0, start: 5, end: 5.5, speaker: null, text: "Avant" },
+    ],
+    carryover: {
+      from_run_id: "r0",
+      carried: 0,
+      not_carried: [
+        // No line covers it: asked at its place.
+        { edit_id: 8, description: "", reason: "", at_s: 8.5, text: "T", partial: false, turn: null, speaker: null },
+        // A voice: no place, listed in « Versions ».
+        { edit_id: 9, description: "", reason: "", at_s: 1, text: null, partial: false, turn: null, speaker: null },
+      ],
+    },
+  };
+  const rows = buildModel(view).rows;
+  assert.deepEqual(
+    rows.map((r) => r.kind),
+    ["turn", "restored", "untranscribed", "turn", "restored", "place", "turn"],
+  );
+  const restored = rows[4];
+  assert.ok(restored.kind === "restored" && restored.speaker.name === "Locuteur inconnu");
+  const after = rows[6];
+  assert.ok(after.kind === "turn" && !after.continued);
+});
+
+test("taken back at its passage on a line or at a place; a voice, or a text with no time, stays listed", () => {
+  const item = (turn: number | null, text: string | null, at_s: number | null) => ({
+    edit_id: 1, description: "", reason: "", at_s, text, partial: false, turn, speaker: null,
+  });
+  assert.equal(atPassage(item(3, "t", 4)), true);
+  assert.equal(atPassage(item(null, "t", 4)), true);
+  assert.equal(atPassage(item(null, null, 4)), false);
+  assert.equal(atPassage(item(null, "t", null)), false);
+});
+
+test("the voice of a line to put back: none when the service says none, unknown if not in the view", () => {
+  const speakerOf = buildModel(VIEW).speakerOf;
+  const item = (speaker: string | null) => ({
+    edit_id: 1, description: "", reason: "", at_s: 3, text: "t", partial: false, turn: null, speaker,
+  });
+  assert.equal(putBackVoice(speakerOf, item(null)), null);
+  const known = VIEW.speakers[0];
+  assert.equal(putBackVoice(speakerOf, item(known.label))?.name, known.name);
+  assert.equal(putBackVoice(speakerOf, item("SPEAKER_99"))?.name, "Locuteur inconnu");
 });

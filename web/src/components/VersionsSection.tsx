@@ -15,6 +15,7 @@ import type {
   Versions,
 } from "../api.ts";
 import { formatClock, formatDateTime, plural } from "../format.ts";
+import { atPassage } from "../transcript.ts";
 import { labelOf, languageWord, rerunLanguageMissing, versionLanguage } from "../languages.ts";
 import { LanguageDownloadDialog, LanguagePick, useLanguages } from "./Languages.tsx";
 import {
@@ -128,7 +129,7 @@ export function VersionsSection({
           </li>
         ))}
       </ol>
-      {carryover && carryover.not_carried.length > 0 && (
+      {carryover && carryover.not_carried.some((c) => !atPassage(c)) && (
         <NotCarriedList carryover={carryover} onSeek={onSeek} />
       )}
       <div>
@@ -162,8 +163,9 @@ export function VersionsSection({
   );
 }
 
-/** What could not be carried over to the version shown, with why: listed, never dropped
- *  (P8). A click on the time goes to the passage, to correct it again by hand. */
+/** What could not be carried over to the version shown and is not taken back at its
+ *  passage (a voice, a chapter), with why: listed, never dropped (P8). The others are
+ *  asked at their passage (ADR 0097). */
 export function NotCarriedList({
   carryover,
   onSeek,
@@ -171,21 +173,14 @@ export function NotCarriedList({
   carryover: Carryover;
   onSeek: (seconds: number) => void;
 }) {
+  const listed = carryover.not_carried.filter((c) => !atPassage(c));
   return (
     <div className="cl-notcarried" id="non-reportees">
       <Text weight="medium">
-        {plural(
-          carryover.not_carried.length,
-          "correction à reprendre",
-          "corrections à reprendre",
-        )}
-      </Text>
-      <Text type="supporting">
-        Elles restent sur la version précédente. Reprenez-les ici à la main si
-        besoin.
+        {plural(listed.length, "correction à reprendre", "corrections à reprendre")}
       </Text>
       <ol className="cl-notcarried__list">
-        {carryover.not_carried.map((c) => (
+        {listed.map((c) => (
           <NotCarriedItem key={c.edit_id} item={c} onSeek={onSeek} />
         ))}
       </ol>
