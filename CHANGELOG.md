@@ -10,12 +10,16 @@ la publication lit celle de `main`.
 
 ### Nouveautés
 
+- dit la voix d'une réplique à remettre (report)
+- remet une réplique que la nouvelle version n'a pas (report)
+- reprend au passage une correction qui n'a pas suivi (report)
 - lit l'heure de début donnée par le service (traitement)
 - montre le temps qui reste en grand, une ligne et trois étapes (traitement)
 - donne l'heure où le traitement en cours a démarré (seances)
 
 ### Corrections
 
+- ne demande plus de reprendre une correction déjà dans la nouvelle version (report)
 - fait passer un reflet étroit, et aucun sur une ligne courte (traitement)
 - montre le temps en grand pendant une relance (traitement)
 
