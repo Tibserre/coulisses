@@ -98,6 +98,16 @@ export function lineSlides(line: number, running: boolean): boolean {
   return running && Math.floor(line * 100) === 0;
 }
 
+/** Just processed here, the processing screen stays until its review is read (ADR 0096,
+ *  « La fin »); it goes as soon as there is none to read, or it could not be read (said). */
+export function finishingOver(
+  version: string | null,
+  read: string | null,
+  readError: string | null,
+): boolean {
+  return version === null || readError !== null || read === version;
+}
+
 /** What a step says after its name: « démarre » at zero, then its share in whole percent. */
 export function stepValue(share: number, plural: boolean): string {
   const percent = Math.floor(share * 100);

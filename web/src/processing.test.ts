@@ -6,6 +6,7 @@ import {
   attendeesOf,
   fewerAttendees,
   lineSlides,
+  finishingOver,
   processingDiscs,
   shownMinutes,
   stepValue,
@@ -233,4 +234,12 @@ test("the line slides while it reads 0 %, even a few thousandths in, a stage run
   assert.equal(lineSlides(0.004, true), true);
   assert.equal(lineSlides(0.01, true), false);
   assert.equal(lineSlides(0.004, false), false);
+});
+
+test("the processing stays until its new version is read; not when there is none, nor on an error", () => {
+  assert.equal(finishingOver("attribute-b", null, null), false);
+  assert.equal(finishingOver("attribute-b", "attribute-a", null), false);
+  assert.equal(finishingOver("attribute-b", "attribute-b", null), true);
+  assert.equal(finishingOver(null, null, null), true);
+  assert.equal(finishingOver("attribute-b", null, "illisible"), true);
 });
