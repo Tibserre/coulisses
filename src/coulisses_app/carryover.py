@@ -35,6 +35,7 @@ from coulisses_app.corrections import (
     ReassignTurns,
     RejectVoiceMatch,
     RemovePhase,
+    RestoreTurn,
     SetPhase,
 )
 from coulisses_app.format import clock
@@ -105,6 +106,53 @@ def _text(t: AttributedTranscript, i: int) -> str:
     return " ".join(w.text for w in t.words[turn.first_word : turn.end_word])
 
 
+def _voices(
+    source: AttributedTranscript,
+    target: AttributedTranscript,
+    shared: dict[int, dict[int, float]],
+) -> tuple[dict[str, str], dict[tuple[str, str], float]]:
+    """Old voice → the new voice holding at least `NAME_SHARE` of its speaking time; and the
+    seconds each pair shares."""
+    voice_time: dict[str, float] = defaultdict(float)
+    pair_time: dict[tuple[str, str], float] = defaultdict(float)
+    for i, turn in enumerate(source.turns):
+        if turn.speaker is None:
+            continue
+        voice_time[turn.speaker] += _duration(source, i)
+        for j, seconds in shared.get(i, {}).items():
+            new = target.turns[j].speaker
+            if new is not None:
+                pair_time[(turn.speaker, new)] += seconds
+    voice_of: dict[str, str] = {}
+    held: dict[str, float] = {}
+    for (old, new), seconds in pair_time.items():
+        if seconds > held.get(old, 0.0):
+            voice_of[old], held[old] = new, seconds
+    for old in list(voice_of):
+        if held[old] < NAME_SHARE * voice_time[old]:
+            del voice_of[old]
+    return voice_of, pair_time
+
+
+def voice_map(source: AttributedTranscript, target: AttributedTranscript) -> dict[str, str]:
+    """The new voice of each old one, by speaking time, as names are carried."""
+    return _voices(source, target, _turn_overlaps(source, target))[0]
+
+
+def place_at(target: AttributedTranscript, start: float | None, end: float | None) -> int | None:
+    """The line of `target` sharing most time between `start` and `end`; None without one."""
+    if start is None or end is None:
+        return None
+    best: tuple[float, int] | None = None
+    for j, t in enumerate(target.turns):
+        if t.start is None or t.end is None:
+            continue
+        seconds = min(t.end, end) - max(t.start, start)
+        if seconds > 0 and (best is None or seconds > best[0]):
+            best = (seconds, j)
+    return best[1] if best else None
+
+
 def place(source: AttributedTranscript, target: AttributedTranscript, turn: int) -> int | None:
     """The line of `target` sharing most time with line `turn` of `source`: where a text
     correction not carried over would be put back (ADR 0097); None without one."""
@@ -124,26 +172,7 @@ def plan(
     `target`. A correction another one later replaced (an earlier name of the same voice,
     an earlier text of the same line) is not considered: only what the user sees."""
     shared = _turn_overlaps(source, target)
-
-    # Old voice → new voice, by speaking time.
-    voice_time: dict[str, float] = defaultdict(float)
-    pair_time: dict[tuple[str, str], float] = defaultdict(float)
-    for i, turn in enumerate(source.turns):
-        if turn.speaker is None:
-            continue
-        voice_time[turn.speaker] += _duration(source, i)
-        for j, seconds in shared.get(i, {}).items():
-            new = target.turns[j].speaker
-            if new is not None:
-                pair_time[(turn.speaker, new)] += seconds
-    voice_of: dict[str, str] = {}
-    held: dict[str, float] = {}
-    for (old, new), seconds in pair_time.items():
-        if seconds > held.get(old, 0.0):
-            voice_of[old], held[old] = new, seconds
-    for old in list(voice_of):
-        if held[old] < NAME_SHARE * voice_time[old]:
-            del voice_of[old]
+    voice_of, pair_time = _voices(source, target, shared)
 
     # The old voices the user made one (merges), each group under its final label.
     joined: dict[str, str] = {}
@@ -363,6 +392,32 @@ def plan(
                         anchor=span([line]),
                     )
                 )
+            case RestoreTurn():
+                line = place_at(target, request.start, request.end)
+                if line is not None and _text(target, line) == request.text:
+                    results.append(
+                        Carried(
+                            edit_id=edit_id,
+                            description=what,
+                            applied=True,
+                            reason=ALREADY,
+                            copy_request=EditText(turn=line, text=request.text),
+                            anchor=span([line]),
+                        )
+                    )
+                elif line is not None:
+                    refused("cette réplique a changé dans la nouvelle version")
+                else:  # still missing: put back again, its voice followed
+                    voice = new_voice(request.speaker)[0] if request.speaker else None
+                    results.append(
+                        Carried(
+                            edit_id=edit_id,
+                            description=what,
+                            applied=True,
+                            copy_request=request.model_copy(update={"speaker": voice}),
+                            anchor=(request.start, request.end),
+                        )
+                    )
             case SetPhase() | RemovePhase():
                 at = (
                     source.turns[request.turn].start

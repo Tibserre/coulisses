@@ -6,6 +6,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
 from fastapi.testclient import TestClient
 
 from coulisses_app import versions
@@ -162,18 +163,84 @@ def test_what_cannot_be_answered_is_said(data: DataDir, recording: Path) -> None
     assert client.post(f"{base}/{carried}/ecarter", params={"version": version}).status_code == 404
 
     edit_id = as_if_changed(data, session_id)
-    conn = connect(data)
-    try:
-        with conn:  # its line said in no time: nothing covers its passage
-            conn.execute(
-                "UPDATE edit SET payload = json_set(payload, '$.turn', 999) WHERE id = ?",
-                (edit_id,),
-            )
-    finally:
-        conn.close()
-    nowhere = client.post(f"{base}/{edit_id}/remettre", params={"version": version})
-    assert nowhere.status_code == 422 and "recouvre" in nowhere.json()["detail"]
-
     assert client.post(f"{base}/{edit_id}/ecarter", params={"version": version}).status_code == 200
     twice = client.post(f"{base}/{edit_id}/ecarter", params={"version": version})
     assert twice.status_code == 422 and "déjà reçu une réponse" in twice.json()["detail"]
+
+
+def test_a_line_the_new_version_lacks_is_put_back_as_it_was(
+    data: DataDir, recording: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from coulisses_app import carryover, corrections, search
+
+    session_id = rerun(data, recording)
+    edit_id = as_if_changed(data, session_id)
+    monkeypatch.setattr(carryover, "place", lambda *_: None)  # as if no line covered it
+    [waiting] = view(data, session_id).carryover.not_carried  # type: ignore[union-attr]
+    assert waiting.turn is None
+    former = corrections.build_view(data, session_id, run_id=shown_before(data, session_id))
+    assert former is not None
+    line = former.turns[0]
+
+    client = app_client(data)
+    version = shown(data, session_id)["attribute"]
+    answer = client.post(
+        f"/api/seances/{session_id}/a-reprendre/{edit_id}/remettre", params={"version": version}
+    )
+
+    assert answer.status_code == 201, answer.text
+    now = view(data, session_id)
+    [back] = now.restored
+    assert (back.start, back.end, back.text) == (line.start, line.end, "bonjour Kathy")
+    assert back.speaker in {s.label for s in now.speakers}  # its voice, carried
+    assert now.carryover is not None and now.carryover.not_carried == []
+    [put] = [e for e in now.edits if e.kind == "restore_turn"]
+    assert put.description.startswith("Réplique remise à")
+    conn = connect(data)
+    try:
+        entries = search._entries(data, conn, session_id)  # pyright: ignore[reportPrivateUsage]
+    finally:
+        conn.close()
+    assert ("turn", str(back.after or 0), back.start, "bonjour Kathy") in entries
+
+    client.post(
+        f"/api/seances/{session_id}/corrections/{put.id}/annuler", params={"version": version}
+    )
+    assert view(data, session_id).restored == []  # undone like any other
+
+
+def shown_before(data: DataDir, session_id: str) -> str:
+    conn = connect(data)
+    try:
+        return conn.execute(
+            "SELECT DISTINCT e.run_id FROM edit_carryover c JOIN edit e ON e.id = c.edit_id"
+        ).fetchone()[0]
+    finally:
+        conn.close()
+
+
+def test_a_line_put_back_is_not_asked_directly(data: DataDir, recording: Path) -> None:
+    session_id = rerun(data, recording)
+    answer = app_client(data).post(
+        f"/api/seances/{session_id}/corrections",
+        json={"kind": "restore_turn", "start": 1.0, "end": 2.0, "speaker": None, "text": "x"},
+    )
+    assert answer.status_code == 422
+
+
+def test_the_voice_of_a_line_put_back_is_found_by_time_not_by_its_label(
+    data: DataDir, recording: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from coulisses_app import carryover
+
+    session_id = rerun(data, recording)
+    edit_id = as_if_changed(data, session_id)
+    monkeypatch.setattr(carryover, "place", lambda *_: None)
+    labels = sorted(s.label for s in view(data, session_id).speakers if s.label)
+    # The same label now names another voice: the one holding its time is taken.
+    monkeypatch.setattr(carryover, "voice_map", lambda *_: dict.fromkeys(labels, labels[-1]))
+    version = shown(data, session_id)["attribute"]
+    app_client(data).post(
+        f"/api/seances/{session_id}/a-reprendre/{edit_id}/remettre", params={"version": version}
+    )
+    assert view(data, session_id).restored[0].speaker == labels[-1]

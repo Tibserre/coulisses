@@ -247,3 +247,25 @@ def test_a_text_correction_already_in_the_new_version_is_not_to_redo() -> None:
 
     [other] = carry(glossed, EditText(turn=0, text="Bonjour Kathy !"))
     assert not other.applied  # changed otherwise: still listed (P8)
+
+
+def test_a_line_put_back_follows_while_the_new_version_still_lacks_it() -> None:
+    from coulisses_app.carryover import ALREADY
+    from coulisses_app.corrections import RestoreTurn
+
+    back = RestoreTurn(start=11.0, end=12.0, speaker="A", text="et voilà")
+    lacking = transcript(
+        ("X", "Bonjour Kathy", 0.0, 2.0),
+        ("Y", "ça va", 3.0, 5.0),
+        ("X", "encore moi", 6.0, 8.0),
+    )
+    [kept] = carry(lacking, back)
+    assert kept.applied and kept.copy_request == back.model_copy(update={"speaker": "X"})
+
+    said = transcript(("X", "Bonjour Kathy", 0.0, 2.0), ("Y", "et voilà", 11.0, 12.0))
+    [done] = carry(said, back)
+    assert done.reason == ALREADY and done.copy_request == EditText(turn=1, text="et voilà")
+
+    other = transcript(("X", "Bonjour Kathy", 0.0, 2.0), ("Y", "et voici", 11.0, 12.0))
+    [listed] = carry(other, back)
+    assert not listed.applied

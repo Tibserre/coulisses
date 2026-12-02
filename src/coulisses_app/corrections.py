@@ -42,6 +42,7 @@ class EditKind(StrEnum):
     SET_PHASE = "set_phase"
     REMOVE_PHASE = "remove_phase"
     REJECT_VOICE_MATCH = "reject_voice_match"
+    RESTORE_TURN = "restore_turn"
     REVERT = "revert"
 
 
@@ -111,6 +112,19 @@ class RejectVoiceMatch(BaseModel):
     person_id: int
 
 
+class RestoreTurn(BaseModel):
+    """A line the new version does not have, put back by the user (« Remettre cette
+    réplique ? », ADR 0097): its text, and the start, end and voice of the version it comes
+    from, measured there by the engine on the same audio; its words have no time (P2). Only
+    written by « oui », never asked directly."""
+
+    kind: Literal["restore_turn"] = "restore_turn"
+    start: float | None
+    end: float | None
+    speaker: str | None
+    text: str
+
+
 AnyRequest = (
     AssignSpeaker
     | MergeSpeakers
@@ -119,6 +133,7 @@ AnyRequest = (
     | SetPhase
     | RemovePhase
     | RejectVoiceMatch
+    | RestoreTurn
 )
 Request = Annotated[AnyRequest, Field(discriminator="kind")]
 _REQUEST: TypeAdapter[AnyRequest] = TypeAdapter(Request)
@@ -224,6 +239,19 @@ class Phase(BaseModel):
     detection (spec §7.5)."""
 
 
+class RestoredTurn(BaseModel):
+    """A line the engine's run does not have, put back by the user (ADR 0097). Shown after
+    line `after` (None: before the first); undone like any correction."""
+
+    edit_id: int
+    after: int | None
+    start: float | None
+    """Measured by the engine on the version it comes from; its words have no time (P2)."""
+    end: float | None
+    speaker: str | None
+    text: str
+
+
 class Untranscribed(BaseModel):
     start: float
     end: float
@@ -280,6 +308,8 @@ class CorrectedView(BaseModel):
     """Notes taken while recording, at the time their first letter was typed."""
     phases_by_markers: list[str] = []
     """Detected cuts a marker replaced, in words (shown in developer mode, ADR 0024)."""
+    restored: list[RestoredTurn] = []
+    """Lines the engine's run does not have, put back by the user, in time order."""
     voices_problem: str | None = None
     """Why some voices could not be compared from one session to the next (P8)."""
 
@@ -425,17 +455,22 @@ def build_view(
         detection_run = _active_detection(conn, session_id, run_id)
         marked = marks.markers(conn, session_id)
         notes_taken = marks.timed_notes(conn, session_id)
-        carried, source_turns = _carryover(conn, run_id)
+        carried, waiting = _carryover(conn, run_id)
         already = _already(conn, run_id)
     finally:
         conn.close()
-    if carried is not None and source_turns:
-        from coulisses_app.carryover import place  # it reads corrections through this module
+    if carried is not None and waiting:
+        from coulisses_app.carryover import place, place_at  # they read corrections here
 
         source = read_output(data.run_dir(session_id, carried.from_run_id), AttributedTranscript)
         for item in carried.not_carried:
-            if item.edit_id in source_turns:
-                item.turn = place(source, transcript, source_turns[item.edit_id])
+            match waiting.get(item.edit_id):
+                case EditText() as text:
+                    item.turn = place(source, transcript, text.turn)
+                case RestoreTurn() as line:
+                    item.turn = place_at(transcript, line.start, line.end)
+                case _:
+                    pass
     detection: PhaseDetection | None = None
     problem: str | None = None
     if provisional is not None:
@@ -474,9 +509,11 @@ def build_view(
     return view
 
 
-def _carryover(conn: sqlite3.Connection, run_id: str) -> tuple[Carryover | None, dict[int, int]]:
-    """What was carried over to this run, and for each text correction still to take back,
-    the line it corrected on its own run."""
+def _carryover(
+    conn: sqlite3.Connection, run_id: str
+) -> tuple[Carryover | None, dict[int, EditText | RestoreTurn]]:
+    """What was carried over to this run, and each text correction or line put back still
+    to take back."""
     rows = conn.execute(
         "SELECT c.edit_id, c.outcome, c.reason, c.description, c.settled, e.run_id, e.kind,"
         " e.payload, e.anchor_start_s FROM edit_carryover c JOIN edit e ON e.id = c.edit_id"
@@ -486,20 +523,20 @@ def _carryover(conn: sqlite3.Connection, run_id: str) -> tuple[Carryover | None,
     if not rows:
         return None, {}
     missing: list[NotCarried] = []
-    source_turns: dict[int, int] = {}
+    waiting: dict[int, EditText | RestoreTurn] = {}
     for row in rows:
         if row["outcome"] == "applied" or row["settled"] is not None:
             continue  # carried, or answered at its passage (ADR 0097)
         request = parse_request(row["payload"])
-        if isinstance(request, EditText):
-            source_turns[row["edit_id"]] = request.turn
+        if isinstance(request, EditText | RestoreTurn):
+            waiting[row["edit_id"]] = request
         missing.append(
             NotCarried(
                 edit_id=row["edit_id"],
                 description=row["description"],
                 reason=row["reason"] or "",
                 at_s=row["anchor_start_s"],
-                text=request.text if isinstance(request, EditText) else None,
+                text=request.text if isinstance(request, EditText | RestoreTurn) else None,
                 partial=row["outcome"] == "partial",
             )
         )
@@ -508,7 +545,7 @@ def _carryover(conn: sqlite3.Connection, run_id: str) -> tuple[Carryover | None,
         carried=sum(1 for r in rows if r["outcome"] == "applied"),
         not_carried=missing,
     )
-    return carryover, source_turns
+    return carryover, waiting
 
 
 def _already(conn: sqlite3.Connection, run_id: str) -> set[int]:
@@ -588,6 +625,8 @@ def _replay(
     assigned: dict[str, AssignSpeaker] = {}
     new_voices: list[str] = []
     phase_edits: list[SetPhase | RemovePhase] = []
+    restoring: list[tuple[int, RestoreTurn]] = []
+    merged: list[MergeSpeakers] = []
 
     undone_by = {e.reverts: e.id for e in journal if e.kind == EditKind.REVERT and e.reverts}
     reverted = set(undone_by)
@@ -607,6 +646,7 @@ def _replay(
                 case MergeSpeakers():
                     speaker_of = [request.target if s == request.source else s for s in speaker_of]
                     assigned.pop(request.source, None)
+                    merged.append(request)
                 case ReassignTurns():
                     target = request.target or ""
                     if target.startswith(NEW_VOICE_PREFIX) and target not in new_voices:
@@ -621,6 +661,8 @@ def _replay(
                     phase_edits.append(request)
                 case RejectVoiceMatch():
                     pass  # read by `voices`: it only changes what is proposed
+                case RestoreTurn():
+                    restoring.append((entry.id, request))
         elif (
             isinstance(request, ReassignTurns)
             and request.target
@@ -702,7 +744,37 @@ def _replay(
         markers=markers or [],
         timed_notes=timed_notes or [],
         phases_by_markers=replaced,
+        restored=_restored(turns, restoring, merged),
     )
+
+
+def _restored(
+    turns: list[Turn], restoring: list[tuple[int, RestoreTurn]], merged: list[MergeSpeakers]
+) -> list[RestoredTurn]:
+    """The lines put back, each after the last line starting before it, their voice
+    following the merges made since."""
+    found: list[RestoredTurn] = []
+    for edit_id, request in restoring:
+        speaker = request.speaker
+        for merge in merged:
+            if speaker == merge.source:
+                speaker = merge.target
+        before = [
+            t.index
+            for t in turns
+            if t.start is not None and request.start is not None and t.start <= request.start
+        ]
+        found.append(
+            RestoredTurn(
+                edit_id=edit_id,
+                after=before[-1] if before else None,
+                start=request.start,
+                end=request.end,
+                speaker=speaker,
+                text=request.text,
+            )
+        )
+    return sorted(found, key=lambda r: (r.start is None, r.start or 0.0, r.edit_id))
 
 
 MARKER_ABSORBS_S = 60.0
@@ -915,6 +987,9 @@ def _describe(
         case EditText():
             start = transcript.turns[request.turn].start
             return f"Texte corrigé à {clock(start)}" if start is not None else "Texte corrigé"
+        case RestoreTurn():
+            at = request.start
+            return f"Réplique remise à {clock(at)}" if at is not None else "Réplique remise"
         case SetPhase() | RemovePhase():
             start = (
                 transcript.turns[request.turn].start
@@ -1038,6 +1113,17 @@ def add(
                 starts = [t.start for t in chosen if t.start is not None]
                 ends = [t.end for t in chosen if t.end is not None]
                 anchor = (min(starts) if starts else None, max(ends) if ends else None)
+            case RestoreTurn():
+                if puts_back is None:
+                    raise CorrectionError(
+                        "Une réplique ne se remet que depuis une correction à reprendre."
+                    )
+                request.text = " ".join(request.text.split())
+                if not request.text:
+                    raise CorrectionError("Le texte d'une réplique ne peut pas être vide.")
+                if request.speaker is not None and request.speaker not in labels:
+                    raise CorrectionError("Cette voix n'existe pas dans le transcript.")
+                anchor = (request.start, request.end)
             case EditText():
                 if request.turn < 0 or request.turn >= len(view.turns):
                     raise CorrectionError("Réplique introuvable.")
@@ -1140,12 +1226,61 @@ def put_back(
         finally:
             conn.close()
         raise spaces.NotFoundError("Cette correction n'est pas à reprendre sur cette version.")
-    if found.text is None or found.turn is None:
-        raise CorrectionError(
-            "Aucune réplique de cette version ne recouvre son passage : elle ne se remet pas."
-        )
-    request = EditText(turn=found.turn, text=found.text)
+    if found.text is None:
+        raise CorrectionError("Seul un texte se remet au passage.")
+    if found.turn is not None:
+        request: EditText | RestoreTurn = EditText(turn=found.turn, text=found.text)
+    else:
+        request = _line_back(data, session_id, edit_id, view, found.text)
     return add(data, session_id, request.model_dump(), version=version, puts_back=edit_id)
+
+
+def _line_back(
+    data: DataDir, session_id: str, edit_id: int, view: CorrectedView, text: str
+) -> RestoreTurn:
+    """No line of this version covers its passage: the line itself is put back, with the
+    start, end and voice it had (that voice as names are carried, ADR 0097)."""
+    from coulisses_app.carryover import voice_map  # it reads corrections through this module
+
+    assert view.carryover is not None
+    conn = connect(data)
+    try:
+        request = parse_request(_edit_row(conn, session_id, edit_id)["payload"])
+    finally:
+        conn.close()
+    before = view.carryover.from_run_id
+    if isinstance(request, RestoreTurn):
+        start, end, speaker = request.start, request.end, request.speaker
+    else:
+        assert isinstance(request, EditText)
+        former = build_view(data, session_id, run_id=before, recognise=False)
+        assert former is not None
+        line = next((t for t in former.turns if t.index == request.turn), None)
+        if line is None:
+            raise CorrectionError("Cette réplique est introuvable dans la version précédente.")
+        start, end, speaker = line.start, line.end, line.speaker
+    labels = {s.label for s in view.speakers}
+    if speaker is not None and not speaker.startswith(NEW_VOICE_PREFIX):
+        # The engine's labels are its run's own: the same one may be another voice now.
+        speaker = voice_map(
+            read_output(data.run_dir(session_id, before), AttributedTranscript),
+            read_output(data.run_dir(session_id, view.run_id), AttributedTranscript),
+        ).get(speaker)
+        conn = connect(data)
+        try:
+            for (payload,) in conn.execute(
+                "SELECT payload FROM edit e WHERE run_id = ? AND kind = ? AND NOT EXISTS"
+                " (SELECT 1 FROM edit r WHERE r.reverts_edit_id = e.id) ORDER BY id",
+                (view.run_id, EditKind.MERGE_SPEAKERS.value),
+            ):
+                merge = MergeSpeakers.model_validate_json(payload)
+                if speaker == merge.source:
+                    speaker = merge.target  # merged on this version since
+        finally:
+            conn.close()
+    if speaker not in labels:
+        speaker = None  # no voice of this version holds it: said unknown (ADR 0097)
+    return RestoreTurn(start=start, end=end, speaker=speaker, text=text)
 
 
 def dismiss(
