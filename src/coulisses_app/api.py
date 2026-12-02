@@ -382,6 +382,25 @@ class ExportFolderRequest(BaseModel):
     dossier: str | None
 
 
+class ExportRequest(BaseModel):
+    contenu: Literal["tout", "resume", "transcript"] = "tout"
+    format: exports.Format = "docx"
+    resume: int | None = None
+    ou: exports.Where = "ailleurs"
+    remplacer: bool = False
+
+
+class Exported(BaseModel):
+    fichier: str | None
+    """The file written, its whole path; None: « Enregistrer » cancelled, nothing written."""
+    resume: str | None
+    """The summary in it (its action's name); None: the transcript only."""
+
+
+class ShowRequest(BaseModel):
+    fichier: str
+
+
 class FolderExportRequest(BaseModel):
     contenu: str = "tout"
     """resume, transcript or tout."""
@@ -1528,6 +1547,30 @@ def create_app(
         except exports.FileExistsInFolderError as exc:
             raise HTTPException(status_code=409, detail=str(exc)) from exc
         return FolderExported(fichier=name, resume=written)
+
+    @app.post("/api/seances/{session_id}/exporter")
+    def export_session(session_id: str, demande: ExportRequest) -> Exported:
+        """Word, PDF or Markdown, in the export folder or where macOS's « Enregistrer »
+        window says (ADR 0098). `fichier` null: the window was cancelled, nothing written."""
+        try:
+            path, written = exports.export(
+                data,
+                session_id,
+                summary=demande.contenu in ("resume", "tout"),
+                transcript=demande.contenu in ("transcript", "tout"),
+                generation_id=demande.resume,
+                fmt=demande.format,
+                where=demande.ou,
+                replace=demande.remplacer,
+            )
+        except exports.FileExistsInFolderError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+        return Exported(fichier=path, resume=written)
+
+    @app.post("/api/montrer")
+    def show_in_finder(demande: ShowRequest) -> None:
+        """« Montrer dans le Finder »: only a file an export just wrote."""
+        exports.show(demande.fichier)
 
     # -- keeping the audio, deleting (step 9, ADR 0029) --------------------------------
 
