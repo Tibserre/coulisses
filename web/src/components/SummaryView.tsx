@@ -5,7 +5,7 @@ import { Dialog, DialogHeader } from "@astryxdesign/core/Dialog";
 import { Markdown } from "@astryxdesign/core/Markdown";
 import { Popover } from "@astryxdesign/core/Popover";
 import { Text } from "@astryxdesign/core/Text";
-import { Check, Copy, Download, Plus, RefreshCw } from "lucide-react";
+import { Check, Copy, Plus, RefreshCw } from "lucide-react";
 import {
   api,
   type ActionInfo,
@@ -56,10 +56,13 @@ export function SummaryView({
   sessionId,
   spaceId,
   transcriptKey,
+  onShown,
 }: {
   sessionId: string;
   spaceId: number;
   transcriptKey: string;
+  /** The summary shown (its latest version), the one « Exporter » takes (ADR 0098). */
+  onShown?: (generationId: number | null) => void;
 }) {
   const dev = useDevMode();
   const [data, setData] = useState<Generations | null>(null);
@@ -116,6 +119,8 @@ export function SummaryView({
   const note = current === NOTE;
   const tab = tabs.find((t) => t.ref === current) ?? tabs[0] ?? null;
   const offered = writable(actions, tabs, preferred);
+  const shownId = note ? null : (tab?.latest?.id ?? null);
+  useEffect(() => onShown?.(shownId), [shownId, onShown]);
 
   /** Written with the model of Réglages › Rédaction (ADR 0060). */
   const write = async (ref: string) => {
@@ -297,7 +302,6 @@ function SummaryTabBody({
 }) {
   const dev = useDevMode();
   const [copied, setCopied] = useState(false);
-  const [exporting, setExporting] = useState(false);
   const [prompts, setPrompts] = useState<string | null>(null);
   const shown = tab.latest;
   const pending = tab.pending;
@@ -384,44 +388,6 @@ function SummaryTabBody({
                   <Copy size={15} strokeWidth={1.75} />
                 )}
               </button>
-              <Popover
-                isOpen={exporting}
-                onOpenChange={setExporting}
-                label="Exporter en Markdown"
-                width={260}
-                content={
-                  <ul className="cl-namepanel__list">
-                    {(
-                      [
-                        ["resume", "Le résumé"],
-                        ["transcript", "La transcription"],
-                        ["tout", "Le résumé et la transcription"],
-                      ] as const
-                    ).map(([what, label]) => (
-                      <li key={what}>
-                        <a
-                          className="cl-namepanel__person"
-                          href={api.exportUrl(sessionId, what, shown.id)}
-                          onClick={() => setExporting(false)}
-                        >
-                          <span />
-                          <span>{label}</span>
-                          <Text type="supporting">.md</Text>
-                        </a>
-                      </li>
-                    ))}
-                  </ul>
-                }
-              >
-                <button
-                  type="button"
-                  className="cl-iconbtn"
-                  aria-label="Exporter en Markdown"
-                  title="Exporter en Markdown"
-                >
-                  <Download size={15} strokeWidth={1.75} />
-                </button>
-              </Popover>
               {!writing && !shown.stale && (
                 <Button
                   size="sm"

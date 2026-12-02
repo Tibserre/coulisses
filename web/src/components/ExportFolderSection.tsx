@@ -54,10 +54,6 @@ export function ExportFolderSection() {
           ) : (
             <Text weight="medium">Aucun dossier d'export</Text>
           )}
-          <Text type="supporting">
-            « Exporter vers le dossier », dans le menu « … » d'une séance, y
-            dépose son compte rendu.
-          </Text>
         </span>
         <span className="cl-settings__value">
           {chosen && (
