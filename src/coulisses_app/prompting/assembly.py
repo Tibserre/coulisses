@@ -259,16 +259,34 @@ def transcript_lines(view: CorrectedView, *, with_phases: bool = True) -> list[L
     played = {s.label: s.played_by for s in view.speakers}
     starts = {p.turn: p for p in view.phases} if with_phases else {}
     items: list[tuple[float, int, str, bool]] = []
+
+    def said(speaker: str | None, start: float | None, text: str) -> str:
+        name = names.get(speaker, "Locuteur inconnu")
+        if played.get(speaker):
+            name = f"{name} (joué par {played[speaker]})"
+        stamp = f"[{clock(start)}]" if start is not None else "[--:--]"
+        return f"{stamp} {name} : {text}"
+
+    def put_back(after: int | None, key: float) -> None:
+        """The lines the user put back after this one (ADR 0097): at their own time, or
+        else right after it, as the view shows them."""
+        for back in view.restored:
+            if back.after == after:
+                at = back.start if back.start is not None else key
+                items.append((at, 2, said(back.speaker, back.start, back.text), False))
+
+    lost = [b for b in view.restored if b.after not in {None, *(t.index for t in view.turns)}]
+    if lost:  # never left out of a summary or an export in silence (P8)
+        raise ValueError(f"Réplique remise après une réplique absente : {lost[0].text!r}")
+    put_back(None, -math.inf)
     for turn in view.turns:
-        name = names.get(turn.speaker, "Locuteur inconnu")
-        if played.get(turn.speaker):
-            name = f"{name} (joué par {played[turn.speaker]})"
-        stamp = f"[{clock(turn.start)}]" if turn.start is not None else "[--:--]"
-        text = " ".join(w.text for w in turn.words)
         key = turn.start if turn.start is not None else math.inf
         if turn.index in starts:
             items.append((key, 1, phase_heading(starts[turn.index]), True))
-        items.append((key, 2, f"{stamp} {name} : {text}", False))
+        items.append(
+            (key, 2, said(turn.speaker, turn.start, " ".join(w.text for w in turn.words)), False)
+        )
+        put_back(turn.index, key)
     for gap in view.untranscribed:
         items.append(
             (
