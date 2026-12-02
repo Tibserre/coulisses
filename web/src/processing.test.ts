@@ -5,6 +5,8 @@ import type { StageView } from "./api.ts";
 import {
   attendeesOf,
   fewerAttendees,
+  lineSlides,
+  finishingOver,
   processingDiscs,
   shownMinutes,
   stepValue,
@@ -225,4 +227,19 @@ test("the minutes shown never go up, and stay when the length is unknown", () =>
   assert.equal(shownMinutes(7, 9), 7);
   assert.equal(shownMinutes(7, 6), 6);
   assert.equal(shownMinutes(7, null), 7);
+});
+
+test("the line slides while it reads 0 %, even a few thousandths in, a stage running", () => {
+  assert.equal(lineSlides(0, true), true);
+  assert.equal(lineSlides(0.004, true), true);
+  assert.equal(lineSlides(0.01, true), false);
+  assert.equal(lineSlides(0.004, false), false);
+});
+
+test("the processing stays until its new version is read; not when there is none, nor on an error", () => {
+  assert.equal(finishingOver("attribute-b", null, null), false);
+  assert.equal(finishingOver("attribute-b", "attribute-a", null), false);
+  assert.equal(finishingOver("attribute-b", "attribute-b", null), true);
+  assert.equal(finishingOver(null, null, null), true);
+  assert.equal(finishingOver("attribute-b", null, "illisible"), true);
 });

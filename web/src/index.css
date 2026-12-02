@@ -5041,72 +5041,9 @@ button.cl-tree__more:hover {
   color: var(--color-text-primary);
 }
 
-/* Processed while the page was open: the names settle on the text. */
-.cl-review__columns[data-arrived] .cl-turn__head {
-  animation: cl-names-in 400ms cubic-bezier(0.22, 1, 0.36, 1) both;
-}
-
-@keyframes cl-names-in {
-  from {
-    opacity: 0;
-    transform: translateY(-4px);
-  }
-}
-
 @keyframes cl-fade-in {
   from {
     opacity: 0;
-  }
-}
-
-/* The voices have come (ADR 0058): the share of each one's speech, for a moment, where the
-   discs were; then it fades (400 ms) and its room closes in 850 ms, the rare moment of the
-   art direction. The shares stay in the details of the session. */
-.cl-arrival {
-  display: grid;
-  grid-template-rows: 1fr;
-  animation: cl-arrival 3400ms cubic-bezier(0.22, 1, 0.36, 1) both;
-}
-
-.cl-arrival > div {
-  min-height: 0;
-  overflow: hidden;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: var(--spacing-3);
-}
-
-.cl-arrival__inner {
-  padding: var(--spacing-6) 0 var(--spacing-4);
-}
-
-.cl-arrival__legend {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: var(--spacing-1) var(--spacing-5);
-  font-size: var(--font-size-sm);
-}
-
-@keyframes cl-arrival {
-  0% {
-    opacity: 0;
-  }
-  12% {
-    opacity: 1;
-  }
-  63% {
-    opacity: 1;
-    grid-template-rows: 1fr;
-  }
-  75% {
-    opacity: 0;
-    grid-template-rows: 1fr;
-  }
-  100% {
-    opacity: 0;
-    grid-template-rows: 0fr;
   }
 }
 
@@ -5154,7 +5091,6 @@ button.cl-tree__more:hover {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .cl-review__columns[data-arrived] .cl-turn__head,
   .cl-outline__line,
   .cl-strip__bars {
     animation: none;
@@ -5163,11 +5099,6 @@ button.cl-tree__more:hover {
   .cl-strip__read,
   .cl-strip__bars .cl-strip__bar {
     transition: none;
-  }
-
-  /* No moment: the review at once. */
-  .cl-arrival {
-    display: none;
   }
 }
 

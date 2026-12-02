@@ -105,6 +105,7 @@ import {
   speakerMarks,
   wordAt,
 } from "../transcript.ts";
+import { finishingOver } from "../processing.ts";
 import { usePlayback } from "../usePlayback.ts";
 import { nextHeardVersion } from "../heardVersion.ts";
 import { useDevMode } from "../devMode.ts";
@@ -238,21 +239,20 @@ export function SessionPage({
   // The version shown: it changes when a rerun completes, or when another one is shown.
   const attributeRun = detail?.version ?? null;
   const busy = jobState === "queued" || jobState === "running";
-  // Processed while the page was open (ADR 0058): the names settle on the text, once.
-  const [arrived, setArrived] = useState(false);
+  // Processed while the page was open (ADR 0096): the processing stays until its review is
+  // read, then goes, and the review takes its place in the page's own fade (.cl-review >
+  // .cl-review__columns). No skeleton between, no moment of the voices.
+  const [finishing, setFinishing] = useState(false);
   const wasBusy = useRef(false);
   useEffect(() => {
     if (busy) {
       wasBusy.current = true;
-      setArrived(false);
+      setFinishing(false);
       return;
     }
     if (!wasBusy.current || jobState !== "done") return;
     wasBusy.current = false;
-    setArrived(true);
-    // As long as the moment of the voices lasts (index.css, .cl-arrival).
-    const timer = window.setTimeout(() => setArrived(false), 3400);
-    return () => window.clearTimeout(timer);
+    setFinishing(true);
   }, [busy, jobState]);
 
   useEffect(() => {
@@ -315,6 +315,10 @@ export function SessionPage({
       (e: Error) => setTranscriptError(e.message),
     );
   }, [id, attributeRun, typing, viewRun]);
+  useEffect(() => {
+    if (finishing && finishingOver(attributeRun, viewRun, transcriptError))
+      setFinishing(false);
+  }, [finishing, viewRun, attributeRun, transcriptError]);
 
   // Another version has other lines: what pointed at them no longer does.
   const shownRun = useRef<string | null>(null);
@@ -801,7 +805,9 @@ export function SessionPage({
     action().then(sessionChanged, (e: Error) => setMenuError(e.message));
 
   const loading =
-    !error && (!detail || (attributeRun !== null && !view && !transcriptError));
+    !error &&
+    (!detail ||
+      (attributeRun !== null && !view && !transcriptError && !finishing));
 
   return (
     <div className="cl-review" data-audio-gone={audioGone || undefined}>
@@ -1175,6 +1181,7 @@ export function SessionPage({
           {detail && !model && (
             <ProcessingPanel
               detail={detail}
+              finishing={finishing}
               people={people}
               stopProblem={stopProblem}
               onAskStop={() => setMenuRequest("stop")}
@@ -1208,7 +1215,6 @@ export function SessionPage({
               <div
                 className="cl-review__columns"
                 inert={guide ? true : undefined}
-                data-arrived={arrived || undefined}
               >
                 {/* Said in both readings: what was refused or not carried over, and what an
                     undo did, never hidden in the one not shown (P8). */}
@@ -1234,7 +1240,6 @@ export function SessionPage({
                   className="cl-review__main"
                   hidden={reading !== "transcript"}
                 >
-                  {arrived && <VoicesArrival speakers={model.speakers} />}
                   {focused && shown && (
                     <SpeakerFocusBar
                       speaker={focused}
@@ -1437,67 +1442,6 @@ export function SessionPage({
         stage={provenanceOf}
         onClose={() => setProvenanceOf(null)}
       />
-    </div>
-  );
-}
-
-/** The voices have come (ADR 0058): where the two discs were, one disc whose ring is each
- *  voice's share of the speech the engine measured (an unnamed voice in grey), with their
- *  names; then it fades and its room closes. Shown once, when the processing ends while the
- *  page is open. */
-function VoicesArrival({ speakers }: { speakers: Speaker[] }) {
-  const heard = speakers.filter((s) => s.seconds > 0);
-  const total = heard.reduce((sum, s) => sum + s.seconds, 0);
-  if (!total) return null;
-  const r = 33;
-  const length = 2 * Math.PI * r;
-  let before = 0;
-  return (
-    <div className="cl-arrival" aria-hidden>
-      <div>
-        <div className="cl-arrival__inner">
-          <svg width="72" height="72" viewBox="0 0 72 72">
-            <circle cx="36" cy="36" r={r} className="cl-disc__ground" />
-            {heard.map((s) => {
-              const part = (length * s.seconds) / total;
-              const arc = (
-                <circle
-                  key={s.label ?? "inconnu"}
-                  cx="36"
-                  cy="36"
-                  r={r}
-                  fill="none"
-                  stroke={inkOf(s)}
-                  strokeWidth={5}
-                  strokeDasharray={`${Math.max(part - 3, 0.5)} ${length}`}
-                  strokeDashoffset={-before}
-                  transform="rotate(-90 36 36)"
-                />
-              );
-              before += part;
-              return arc;
-            })}
-          </svg>
-          <div className="cl-arrival__legend">
-            {heard.map((s) => (
-              <span key={s.label ?? "inconnu"}>
-                <span
-                  className="cl-name"
-                  data-unnamed={!s.named || undefined}
-                  style={{ color: inkOf(s) }}
-                >
-                  {s.name}
-                </span>{" "}
-                <Text type="supporting">
-                  {(100 * s.seconds) / total < 1
-                    ? "< 1 %"
-                    : `${Math.round((100 * s.seconds) / total)} %`}
-                </Text>
-              </span>
-            ))}
-          </div>
-        </div>
-      </div>
     </div>
   );
 }
@@ -1731,6 +1675,7 @@ function ImportLanguage({
 
 function ProcessingPanel({
   detail,
+  finishing,
   people,
   stopProblem,
   onAskStop,
@@ -1747,6 +1692,8 @@ function ProcessingPanel({
   onLanguagesChanged,
 }: {
   detail: SessionDetail;
+  /** Just processed here, its review being read: the processing stays until it is. */
+  finishing: boolean;
   people: Person[];
   /** What the stop of the recording said: under the discs (also said under the title). */
   stopProblem: string | null;
@@ -1776,7 +1723,9 @@ function ProcessingPanel({
       ? `« ${failedStage.label} » : ${describeStageError(failedStage) ?? "échec"}`
       : (session.job_error ?? "Erreur inconnue");
   const running =
-    session.job_state === "queued" || session.job_state === "running";
+    finishing ||
+    session.job_state === "queued" ||
+    session.job_state === "running";
   const attributed = detail.stages.some(
     (s) => s.stage === "attribute" && s.state === "succeeded",
   );
@@ -1984,7 +1933,7 @@ function ProcessingPanel({
           stoppedByUser={session.processing_stopped}
         />
       )}
-      {session.job_state === "done" && attributed && !transcriptError && (
+      {!finishing && session.job_state === "done" && attributed && !transcriptError && (
         <Spinner label="Chargement du transcript" />
       )}
       {session.job_state === "done" && !attributed && (
