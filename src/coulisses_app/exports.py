@@ -14,11 +14,13 @@ import os
 import sqlite3
 import subprocess
 import sys
+import threading
 from pathlib import Path
+from typing import Literal
 
 from pydantic import BaseModel
 
-from coulisses_app import summaries
+from coulisses_app import documents, summaries
 from coulisses_app.paths import DataDir
 from coulisses_app.spaces import NotFoundError, SpaceError
 from coulisses_app.storage.db import connect
@@ -99,17 +101,67 @@ def choose_folder() -> str | None:
     return result.stdout.strip() or None
 
 
-def export_to_folder(
+Format = Literal["docx", "pdf", "md"]
+Where = Literal["dossier", "ailleurs"]
+SAVE_PROMPT = "Enregistrer l'export de la séance"
+
+_written: set[str] = set()
+"""The files the exports of this run of the service wrote: the only ones « Montrer dans le
+Finder » opens."""
+_written_lock = threading.Lock()
+
+
+def export(
     data: DataDir,
     session_id: str,
     *,
     summary: bool,
     transcript: bool,
     generation_id: int | None,
+    fmt: Format,
+    where: Where,
     replace: bool,
-) -> tuple[str, str | None]:
-    """Write the session's Markdown file in the export folder; returns its name and the
-    summary written in it (none: the transcript only)."""
+) -> tuple[str | None, str | None]:
+    """Write the session's export, in Word, PDF or Markdown, in the export folder or where
+    the user says in macOS's « Enregistrer » window (ADR 0098). Returns the file written
+    (None: the window was cancelled) and the summary in it (None: the transcript only)."""
+    try:
+        name, text, written = summaries.export_markdown(
+            data, session_id, summary=summary, transcript=transcript, generation_id=generation_id
+        )
+    except KeyError as exc:
+        raise NotFoundError("Séance introuvable.") from exc
+    file_name = f"{Path(name).stem}.{fmt}".replace(":", "-")
+    if where == "dossier":
+        target = _in_folder(data) / file_name
+    else:
+        chosen = choose_file(file_name)
+        if chosen is None:
+            return None, None
+        target = Path(chosen)
+        if target.suffix.lower() == f".{fmt}":
+            replace = True  # macOS's window asked already
+        else:  # a name typed without it: macOS asked for another file than this one
+            target = target.with_name(f"{target.name}.{fmt}")
+    if target.exists() and not replace:
+        raise FileExistsInFolderError(f"« {target.name} » est déjà là : remplacez-le ou non.")
+    try:
+        content = (
+            text.encode("utf-8")
+            if fmt == "md"
+            else documents.word(text)
+            if fmt == "docx"
+            else documents.pdf(text)
+        )
+    except documents.DocumentError as exc:
+        raise SpaceError(str(exc)) from exc
+    _write(session_id, target, content)
+    with _written_lock:
+        _written.add(str(target))
+    return str(target), written
+
+
+def _in_folder(data: DataDir) -> Path:
     conn = connect(data)
     try:
         chosen = get_folder(conn)
@@ -122,19 +174,14 @@ def export_to_folder(
             "Le dossier d'export est introuvable ou n'accepte pas d'écriture. Est-il sur un "
             "disque débranché, ou Google Drive est-il déconnecté ?"
         )
-    try:
-        name, text, written = summaries.export_markdown(
-            data, session_id, summary=summary, transcript=transcript, generation_id=generation_id
-        )
-    except KeyError as exc:
-        raise NotFoundError("Séance introuvable.") from exc
-    target = Path(chosen.folder) / name.replace(":", "-")
-    if target.exists() and not replace:
-        raise FileExistsInFolderError(f"« {target.name} » est déjà dans le dossier d'export.")
+    return Path(chosen.folder)
+
+
+def _write(session_id: str, target: Path, content: bytes) -> None:
     # Written beside, then put in place: a reader (Google Drive) never sees half a file.
     partial = target.with_name(f".{target.name}.coulisses")
     try:
-        partial.write_text(text, encoding="utf-8")
+        partial.write_bytes(content)
         partial.replace(target)
     except OSError as exc:
         try:
@@ -143,7 +190,75 @@ def export_to_folder(
             log.warning("export: %s could not be removed: %s", partial, left)
         log.warning("export of %s to %s: %s", session_id, target, exc)
         raise SpaceError(
-            f"Le fichier n'a pas pu être écrit dans le dossier d'export ({exc.strerror or exc})."
+            f"Le fichier n'a pas pu être écrit ({exc.strerror or exc})."
             " Le disque est-il plein, ou Google Drive déconnecté ?"
         ) from exc
-    return target.name, written
+
+
+def choose_file(name: str) -> str | None:
+    """macOS's own « Enregistrer » window, on the user's Mac (the service runs there), the
+    name proposed; it asks itself before replacing a file. None when the user cancels."""
+    if sys.platform != "darwin":
+        raise SpaceError("La fenêtre « Enregistrer » n'existe que sur macOS.")
+    asked = f'choose file name with prompt "{SAVE_PROMPT}" default name (item 1 of argv)'
+    script = ["on run argv", f"POSIX path of ({asked})", "end run"]
+    try:
+        result = subprocess.run(
+            ["osascript", *(a for line in script for a in ("-e", line)), name],
+            capture_output=True,
+            text=True,
+            timeout=600,
+        )
+    except subprocess.TimeoutExpired as exc:
+        raise SpaceError(
+            "Aucun endroit n'a été choisi en dix minutes : rien n'a été écrit."
+        ) from exc
+    except OSError as exc:
+        log.warning("choose file: %s", exc)
+        raise SpaceError("La fenêtre « Enregistrer » n'a pas pu s'ouvrir.") from exc
+    if result.returncode != 0:
+        if "-128" in result.stderr:  # « Annuler »
+            return None
+        log.warning("choose file: osascript said %s", result.stderr.strip())
+        raise SpaceError("La fenêtre « Enregistrer » n'a pas pu s'ouvrir.")
+    return result.stdout.strip() or None
+
+
+def show(path: str) -> None:
+    """« Montrer dans le Finder »: only a file an export of this run wrote."""
+    with _written_lock:
+        known = path in _written
+    if not known:
+        raise NotFoundError("Ce fichier n'a pas été exporté par Coulisses.")
+    if not Path(path).exists():
+        raise SpaceError("Ce fichier n'est plus là : a-t-il été déplacé ou supprimé ?")
+    try:
+        subprocess.run(["open", "-R", path], check=True, capture_output=True, timeout=30)
+    except (OSError, subprocess.SubprocessError) as exc:
+        log.warning("show %s: %s", path, exc)
+        raise SpaceError("Le Finder n'a pas pu s'ouvrir sur ce fichier.") from exc
+
+
+def export_to_folder(
+    data: DataDir,
+    session_id: str,
+    *,
+    summary: bool,
+    transcript: bool,
+    generation_id: int | None,
+    replace: bool,
+) -> tuple[str, str | None]:
+    """The Markdown file in the export folder (the route of before ADR 0098); returns its
+    name and the summary written in it (none: the transcript only)."""
+    path, written = export(
+        data,
+        session_id,
+        summary=summary,
+        transcript=transcript,
+        generation_id=generation_id,
+        fmt="md",
+        where="dossier",
+        replace=replace,
+    )
+    assert path is not None  # only « Enregistrer » can be cancelled
+    return Path(path).name, written

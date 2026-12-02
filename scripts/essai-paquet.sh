@@ -10,6 +10,7 @@
 #     reads every format of ADR 0041;
 #   - a recording imported in the app is processed to the end by the engine (real models,
 #     read from ~/Coulisses/Modèles);
+#   - that session is exported in Word and in PDF (ADR 0098), files that are what they say;
 #   - the connector's bridge starts, lists its six tools, and is refused while the connector
 #     is closed (ADR 0065);
 #   - nothing was written into the .app.
@@ -268,6 +269,23 @@ view = json.load(sys.stdin)
 turns = view["turns"]
 assert turns, "aucun tour"
 print("   traitée :", len(turns), "tours")' || fail "transcription vide"
+# ADR 0098: the Word (macOS's textutil) and the PDF (fpdf2, Pillow's signed .so) of this
+# session, written by the app's service into a throwaway export folder.
+mkdir $WORK/exports
+curl -s -f -m 30 -X PUT -H 'Content-Type: application/json' \
+  -d "{\"dossier\": \"$WORK/exports\"}" $URL/api/export >/dev/null || fail "dossier d'export refusé"
+for format in docx pdf; do
+  made=$(curl -s -m 120 -X POST -H 'Content-Type: application/json' \
+    -d "{\"format\": \"$format\", \"contenu\": \"transcript\", \"ou\": \"dossier\"}" \
+    $URL/api/seances/$ID/exporter) || fail "export $format : le service ne répond pas"
+  file=$(print -r -- $made | python3 -c 'import json, sys; print(json.load(sys.stdin)["fichier"] or "")') ||
+    fail "export $format : $made"
+  [[ -s $file ]] || fail "export $format : fichier absent ou vide ($made)"
+  magic=$(head -c 4 $file)
+  [[ $format == docx && $magic == PK* || $format == pdf && $magic == %PDF ]] ||
+    fail "export $format : ce n'est pas un fichier $format ($file)"
+done
+print "   exportée en Word et en PDF dans un dossier temporaire"
 
 print "5. Le pont du connecteur (ADR 0065) : il démarre, liste ses outils, et le connecteur coupé refuse…"
 # The .app's bridge, run as the launcher runs it (its Python, env -i, network cut), pointed
