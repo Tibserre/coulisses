@@ -257,6 +257,15 @@ export function atPassage(c: NotCarried): boolean {
   return c.turn != null || hasPlace(c);
 }
 
+/** The voice named in « Remettre cette réplique ? »: none when the service says none (it
+ *  promises no voice then); a voice it names but the view lacks is said unknown, never hidden. */
+export function putBackVoice(
+  speakerOf: ReadonlyMap<string | null, Speaker>,
+  item: NotCarried,
+): Speaker | null {
+  return item.speaker == null ? null : (speakerOf.get(item.speaker) ?? UNKNOWN);
+}
+
 /** The line being heard at `time`: the last one that started before it. */
 export function turnAt(model: ReviewModel, time: number): TurnRow | null {
   const timed = model.timed;

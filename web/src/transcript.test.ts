@@ -6,6 +6,7 @@ import {
   changesChapters,
   redoByLine,
   atPassage,
+  putBackVoice,
   nearestLine,
   waveHeight,
   turnSeconds,
@@ -678,7 +679,7 @@ test("a measured peak as a bar's height", () => {
 
 test("redoByLine keeps every correction to take back, several on one line", () => {
   const item = (edit_id: number, turn: number | null) => ({
-    edit_id, description: "", reason: "", at_s: null, text: "t", partial: false, turn,
+    edit_id, description: "", reason: "", at_s: null, text: "t", partial: false, turn, speaker: null,
   });
   const lines = redoByLine([item(1, 4), item(2, null), item(3, 4), item(4, 7)]);
   assert.deepEqual([...lines.keys()], [4, 7]);
@@ -698,9 +699,9 @@ test("a line put back and the place of one to put back sit between the lines, by
       carried: 0,
       not_carried: [
         // No line covers it: asked at its place.
-        { edit_id: 8, description: "", reason: "", at_s: 8.5, text: "T", partial: false, turn: null },
+        { edit_id: 8, description: "", reason: "", at_s: 8.5, text: "T", partial: false, turn: null, speaker: null },
         // A voice: no place, listed in « Versions ».
-        { edit_id: 9, description: "", reason: "", at_s: 1, text: null, partial: false, turn: null },
+        { edit_id: 9, description: "", reason: "", at_s: 1, text: null, partial: false, turn: null, speaker: null },
       ],
     },
   };
@@ -717,10 +718,21 @@ test("a line put back and the place of one to put back sit between the lines, by
 
 test("taken back at its passage on a line or at a place; a voice, or a text with no time, stays listed", () => {
   const item = (turn: number | null, text: string | null, at_s: number | null) => ({
-    edit_id: 1, description: "", reason: "", at_s, text, partial: false, turn,
+    edit_id: 1, description: "", reason: "", at_s, text, partial: false, turn, speaker: null,
   });
   assert.equal(atPassage(item(3, "t", 4)), true);
   assert.equal(atPassage(item(null, "t", 4)), true);
   assert.equal(atPassage(item(null, null, 4)), false);
   assert.equal(atPassage(item(null, "t", null)), false);
+});
+
+test("the voice of a line to put back: none when the service says none, unknown if not in the view", () => {
+  const speakerOf = buildModel(VIEW).speakerOf;
+  const item = (speaker: string | null) => ({
+    edit_id: 1, description: "", reason: "", at_s: 3, text: "t", partial: false, turn: null, speaker,
+  });
+  assert.equal(putBackVoice(speakerOf, item(null)), null);
+  const known = VIEW.speakers[0];
+  assert.equal(putBackVoice(speakerOf, item(known.label))?.name, known.name);
+  assert.equal(putBackVoice(speakerOf, item("SPEAKER_99"))?.name, "Locuteur inconnu");
 });

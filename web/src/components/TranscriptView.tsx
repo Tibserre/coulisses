@@ -37,7 +37,7 @@ import type {
 } from "../transcript.ts";
 import {
   KIND_LABEL,
-  UNKNOWN,
+  putBackVoice,
   isDoubtful,
   speakerTitle,
   wordTip,
@@ -589,7 +589,7 @@ function PutBackQuestion({
   item: NotCarried;
   /** The line itself is gone: « Remettre cette réplique ? », its voice above its text. */
   line: boolean;
-  /** That line's voice; null when the service does not say it (no name shown). */
+  /** That line's voice; null when the service says none (no name shown). */
   speaker: Speaker | null;
   answer: Editing["answer"];
   onClosed: () => void;
@@ -1111,11 +1111,7 @@ export function TranscriptView({
                   row={row}
                   onSeek={pb.seek}
                   editing={editing}
-                  speaker={
-                    row.item.speaker === undefined
-                      ? null
-                      : (model.speakerOf.get(row.item.speaker) ?? UNKNOWN)
-                  }
+                  speaker={putBackVoice(model.speakerOf, row.item)}
                 />
               ) : row.kind === "others" ? (
                 <div className="cl-others">

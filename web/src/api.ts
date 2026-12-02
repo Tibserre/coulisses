@@ -692,8 +692,8 @@ export interface NotCarried {
    *  correction ? » is asked (ADR 0097); null for a voice, a chapter, or no such line. */
   turn: number | null;
   /** No line covers its passage: the voice « oui » would give the line put back, in this
-   *  version (null: unknown voice). Absent from services that do not say it. */
-  speaker?: string | null;
+   *  version; null when none does (no name is shown). */
+  speaker: string | null;
 }
 
 /** A line the engine's run does not have, put back by the user (ADR 0097): shown after
