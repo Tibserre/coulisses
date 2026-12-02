@@ -10,7 +10,7 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 
-from coulisses_app import corrections, marks
+from coulisses_app import corrections, marks, summaries
 from coulisses_app.corrections import RemovePhase, RestoredTurn, SetPhase, _replay
 from coulisses_app.marks import Marker, TimedNote
 from coulisses_app.paths import DataDir
@@ -458,7 +458,9 @@ def test_the_exported_transcript_shows_the_chapters(
 ) -> None:
     session_id = imported(client, recording)
     run_all(data, fake_model)
-    text = client.get(f"/api/seances/{session_id}/export?contenu=transcript").text
+    _, text, _ = summaries.export_markdown(
+        data, session_id, summary=False, transcript=True, generation_id=None
+    )
     assert "### Chapitre « Essai » (discussion)" in text
 
 

@@ -1,6 +1,6 @@
 # 0030 — Une coquille d'application : colonne des espaces et des séances, recherche, export vers un dossier
 
-Statut : Acceptée (2026-10-07, choix de l'utilisateur). Tranche la question Q7. « Nouvelle séance » en dialogue : remplacé par un geste (« Nouvelle note »), précisé par 0056. L'export depuis le menu « … » : remplacé par le bouton « Exporter » de 0098 (2026-12-02).
+Statut : Acceptée (2026-10-07, choix de l'utilisateur). Tranche la question Q7. « Nouvelle séance » en dialogue : remplacé par un geste (« Nouvelle note »), précisé par 0056. L'export depuis le menu « … » : remplacé par le bouton « Exporter » de 0098 (2026-12-02). L'export vers le dossier : précisé par 0098 (Word, PDF ou Markdown, par le bouton « Exporter »).
 
 ## Contexte
 La page d'accueil était un formulaire « Nouvelle séance » suivi d'une liste plate ; ouvrir une séance faisait quitter la bibliothèque, et les espaces vivaient sur une page à part. L'utilisateur veut l'organisation d'écran d'OpenWhispr : passer d'une séance à l'autre d'un clic, avoir les espaces sous la main, en ajouter facilement, et trouver leurs paramètres dans un menu « … ». La spec demande aussi les projets, la recherche plein texte et l'état de chaque séance (§7.11). La question Q7 portait sur le rangement des comptes rendus dans Google Drive.

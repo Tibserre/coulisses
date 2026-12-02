@@ -52,10 +52,13 @@ def test_each_format_is_written_in_the_export_folder(
     else:
         assert content.decode().startswith("# Répétition « été »")
     again = client.post(
-        f"/api/seances/{session_id}/exporter", json={"format": fmt, "ou": "dossier"}
+        f"/api/seances/{session_id}/exporter",
+        json={"contenu": "transcript", "format": fmt, "ou": "dossier"},
     )
     assert again.status_code == 409  # never replaced unasked
-    assert exported(client, session_id, format=fmt, ou="dossier", remplacer=True)["fichier"]
+    assert exported(
+        client, session_id, contenu="transcript", format=fmt, ou="dossier", remplacer=True
+    )["fichier"]
 
 
 def test_elsewhere_is_where_the_user_says_or_nowhere(
@@ -74,15 +77,17 @@ def test_elsewhere_is_where_the_user_says_or_nowhere(
         proposed.append(name)
 
     monkeypatch.setattr(exports, "choose_file", cancelled)
-    assert exported(client, session_id, format="pdf")["fichier"] is None
+    assert exported(client, session_id, contenu="transcript", format="pdf")["fichier"] is None
     assert proposed[0].endswith(".pdf") and list(elsewhere.iterdir()) == []
 
     monkeypatch.setattr(exports, "choose_file", lambda _: str(elsewhere / "pour Léa"))
-    made = exported(client, session_id, format="docx")
+    made = exported(client, session_id, contenu="transcript", format="docx")
     assert made["fichier"] == str(elsewhere / "pour Léa.docx")
     assert (elsewhere / "pour Léa.docx").is_file()
     # macOS asked about « pour Léa », not about the file written: not replaced unasked.
-    again = client.post(f"/api/seances/{session_id}/exporter", json={"format": "docx"})
+    again = client.post(
+        f"/api/seances/{session_id}/exporter", json={"contenu": "transcript", "format": "docx"}
+    )
     assert again.status_code == 409
 
 
@@ -95,7 +100,7 @@ def test_only_a_file_just_exported_is_shown_in_the_finder(
 ) -> None:
     session_id = processed_session(client, data, recording)
     monkeypatch.setattr(exports, "choose_file", lambda _: str(tmp_path / "a.md"))
-    path = exported(client, session_id, format="md")["fichier"]
+    path = exported(client, session_id, contenu="transcript", format="md")["fichier"]
     opened: list[list[str]] = []
     monkeypatch.setattr(exports.subprocess, "run", lambda args, **_: opened.append(args))
 
@@ -111,3 +116,26 @@ def test_nothing_in_the_text_is_fetched() -> None:
         "**[00:01] Léa** : ![x](https://exemple.fr/a.png) <img src=x> <https://a.fr>"
     )
     assert "<img" not in made and "href" not in made
+
+
+def test_a_summary_asked_but_not_there_is_refused(
+    client: TestClient,
+    data: DataDir,
+    recording: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    session_id = processed_session(client, data, recording)
+    folder = tmp_path / "exports"
+    folder.mkdir()
+    client.put("/api/export", json={"dossier": str(folder)})
+    monkeypatch.setattr(exports, "choose_file", lambda _: pytest.fail("asked where"))
+    url = f"/api/seances/{session_id}/exporter"
+    for asked in (
+        {"contenu": "tout", "ou": "dossier"},
+        {"contenu": "resume", "ou": "ailleurs"},  # refused before macOS asks where
+        {"contenu": "resume", "resume": 999, "ou": "dossier"},
+    ):
+        refused = client.post(url, json={**asked, "format": "md"})
+        assert refused.status_code == 422 and "résumé est introuvable" in refused.json()["detail"]
+    assert list(folder.iterdir()) == []

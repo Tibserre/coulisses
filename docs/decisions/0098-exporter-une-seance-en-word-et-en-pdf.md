@@ -28,3 +28,7 @@ L'export ne sortait que du Markdown, en téléchargement ou dans le dossier d'ex
 - `cupsfilter` : il ne sait pas convertir du HTML ou du RTF en PDF.
 - python-docx pour Word : `textutil` le fait déjà, sans dépendance.
 - Un téléchargement par le navigateur : la page ne saurait ni si le fichier est enregistré, ni où, et ne pourrait pas dire « Exporté » ni « Montrer dans le Finder ».
+
+## Précisé le 2026-12-02
+- Le bouton « Exporter » en place, les anciennes routes (`GET …/export`, `POST …/exporter-dossier`) sont retirées, comme prévu ci-dessus.
+- Un résumé demandé (tout, ou le résumé) mais introuvable (jamais fait, ou son fichier déplacé) est refusé avant tout choix d'endroit, jamais omis en silence (P8).

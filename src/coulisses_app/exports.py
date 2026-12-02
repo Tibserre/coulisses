@@ -131,6 +131,11 @@ def export(
         )
     except KeyError as exc:
         raise NotFoundError("Séance introuvable.") from exc
+    if summary and written is None:  # never a file silently without what was asked (P8)
+        raise SpaceError(
+            "Ce résumé est introuvable : il n'a pas encore été fait, ou son fichier a été "
+            "déplacé ou supprimé."
+        )
     file_name = f"{Path(name).stem}.{fmt}".replace(":", "-")
     if where == "dossier":
         target = _in_folder(data) / file_name
@@ -144,7 +149,7 @@ def export(
         else:  # a name typed without it: macOS asked for another file than this one
             target = target.with_name(f"{target.name}.{fmt}")
     if target.exists() and not replace:
-        raise FileExistsInFolderError(f"« {target.name} » est déjà là : remplacez-le ou non.")
+        raise FileExistsInFolderError(f"« {target.name} » est déjà dans ce dossier.")
     try:
         content = (
             text.encode("utf-8")
@@ -237,28 +242,3 @@ def show(path: str) -> None:
     except (OSError, subprocess.SubprocessError) as exc:
         log.warning("show %s: %s", path, exc)
         raise SpaceError("Le Finder n'a pas pu s'ouvrir sur ce fichier.") from exc
-
-
-def export_to_folder(
-    data: DataDir,
-    session_id: str,
-    *,
-    summary: bool,
-    transcript: bool,
-    generation_id: int | None,
-    replace: bool,
-) -> tuple[str, str | None]:
-    """The Markdown file in the export folder (the route of before ADR 0098); returns its
-    name and the summary written in it (none: the transcript only)."""
-    path, written = export(
-        data,
-        session_id,
-        summary=summary,
-        transcript=transcript,
-        generation_id=generation_id,
-        fmt="md",
-        where="dossier",
-        replace=replace,
-    )
-    assert path is not None  # only « Enregistrer » can be cancelled
-    return Path(path).name, written
