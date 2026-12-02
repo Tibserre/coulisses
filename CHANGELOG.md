@@ -23,6 +23,8 @@ la publication lit celle de `main`.
 
 ### Corrections
 
+- laisse la relecture prendre la place du traitement, sans rien entre (traitement)
+- fait glisser la ligne tant qu'elle se lit 0 % (traitement)
 - ne demande plus de reprendre une correction déjà dans la nouvelle version (report)
 - fait passer un reflet étroit, et aucun sur une ligne courte (traitement)
 - montre le temps en grand pendant une relance (traitement)
