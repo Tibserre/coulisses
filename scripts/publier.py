@@ -169,14 +169,47 @@ def notes_html(notes: str) -> str:
     return "\n".join(out)
 
 
+# Sparkle (2.5+) marks the section of the installed version (CFBundleVersion, the version
+# itself here); hiding it and every older one leaves the notes of each version skipped.
+SKIPPED_ONLY = (
+    "<style>div.sparkle-installed-version, div.sparkle-installed-version ~ div"
+    " { display: none; }</style>"
+)
+
+
+def cumulative_notes_html(changelog: str, version: str) -> str:
+    """The notes of this version and every one published before, newest first: Sparkle's
+    window keeps those newer than the installed version, so nothing skipped goes unseen."""
+    current = tuple(map(int, version.split(".")))
+    found = re.findall(r"^## v(\d+)\.(\d+)\.(\d+) ", changelog, re.M)
+    older = sorted(
+        {tuple(map(int, v)) for v in found if tuple(map(int, v)) <= current}, reverse=True
+    )
+    if not older or older[0] != current:
+        fail(f"v{version} n'est pas dans CHANGELOG.md")
+    sections = []
+    for numbers in older:
+        each = ".".join(map(str, numbers))
+        body = notes_html(release_notes(changelog, each))
+        sections.append(
+            f'<div data-sparkle-version="{each}">\n<h2>Coulisses {each}</h2>\n{body}\n</div>'
+        )
+    return SKIPPED_ONLY + "\n" + "\n".join(sections)
+
+
 def dmg_url(repository: str, version: str) -> str:
     return f"https://github.com/{repository}/releases/download/v{version}/Coulisses-{version}.dmg"
 
 
 def appcast(
-    version: str, notes: str, url: str, length: int, ed_signature: str, minimum_macos: str
+    version: str,
+    description_html: str,
+    url: str,
+    length: int,
+    ed_signature: str,
+    minimum_macos: str,
 ) -> str:
-    """One item: the version published. Its notes are inline (no releaseNotesLink), the DMG
+    """One item: the version published. Its notes (HTML) are inline (no releaseNotesLink), the DMG
     is on github.com only; the whole feed is then signed by sign_update."""
     if not url.startswith("https://github.com/"):
         fail(f"le DMG doit être sur github.com : {url}")
@@ -193,7 +226,7 @@ def appcast(
         f"      <sparkle:version>{version}</sparkle:version>\n"
         f"      <sparkle:shortVersionString>{version}</sparkle:shortVersionString>\n"
         f"      <sparkle:minimumSystemVersion>{minimum_macos}</sparkle:minimumSystemVersion>\n"
-        f"      <description><![CDATA[{notes_html(notes)}]]></description>\n"
+        f"      <description><![CDATA[{description_html}]]></description>\n"
         f'      <enclosure url="{html.escape(url)}" length="{length}"'
         f' type="application/octet-stream" sparkle:edSignature="{ed_signature}"/>\n'
         "    </item>\n"
@@ -518,13 +551,13 @@ def prepare(tag: str, first: bool) -> Path:
     signature, length = parse_signature(run([tools / "sign_update", dmg]).stdout)
     # The notes from this repository's CHANGELOG.md, not the tag's: a section written by
     # release.py from the commits can be corrected after the tag, which never moves.
-    notes = release_notes((ROOT / "CHANGELOG.md").read_text(encoding="utf-8"), version)
-    (out / "notes.md").write_text(notes, encoding="utf-8")
+    changelog = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
+    (out / "notes.md").write_text(release_notes(changelog, version), encoding="utf-8")
     feed = out / "appcast.xml"
     feed.write_text(
         appcast(
             version,
-            notes,
+            cumulative_notes_html(changelog, version),
             dmg_url(pinned["publication"]["repository"], version),
             length,
             signature,

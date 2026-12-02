@@ -67,11 +67,23 @@ def test_the_notes_become_plain_escaped_html(publier) -> None:
     assert "dit &lt;tout&gt; &amp; le reste (essai)" in shown
 
 
+def test_the_update_shows_every_version_skipped(publier) -> None:
+    """Newest first, one section per version, Sparkle hides the installed one and older."""
+    shown = publier.cumulative_notes_html(CHANGELOG, "0.26.0")
+    assert shown.index('data-sparkle-version="0.26.0"') < shown.index(
+        'data-sparkle-version="0.25.1"'
+    )
+    assert "div.sparkle-installed-version ~ div" in shown
+    assert "ne reprend que" in shown and "lit la signature entière" in shown
+    assert 'data-sparkle-version="0.26.0"' not in publier.cumulative_notes_html(CHANGELOG, "0.25.1")
+    with pytest.raises(SystemExit):
+        publier.cumulative_notes_html(CHANGELOG, "0.26.1")
+
+
 def appcast_of(publier: ModuleType, url: str | None = None) -> str:
-    notes = publier.release_notes(CHANGELOG, "0.26.0")
     return publier.appcast(
         "0.26.0",
-        notes,
+        publier.cumulative_notes_html(CHANGELOG, "0.26.0"),
         url or publier.dmg_url("Tibserre/coulisses", "0.26.0"),
         123456,
         "c2lnbmF0dXJl",
