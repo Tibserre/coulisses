@@ -37,6 +37,7 @@ import {
 import { PhaseStrip } from "../components/PhaseStrip.tsx";
 import { PlayerBar } from "../components/PlayerBar.tsx";
 import { ReviewSkeleton } from "../components/ReviewSkeleton.tsx";
+import { ExportButton } from "../components/ExportButton.tsx";
 import { SpeakerFocusBar } from "../components/SpeakerFocus.tsx";
 import { WhoSpeaks } from "../components/WhoSpeaks.tsx";
 import { VoicesMenu } from "../components/VoicesMenu.tsx";
@@ -143,6 +144,8 @@ export function SessionPage({
 }) {
   const [detail, setDetail] = useState<SessionDetail | null>(null);
   const [view, setView] = useState<CorrectedView | null>(null);
+  // The summary shown in « Résumé », the one « Exporter » takes (ADR 0098).
+  const [shownSummary, setShownSummary] = useState<number | null>(null);
   const [people, setPeople] = useState<Person[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [transcriptError, setTranscriptError] = useState<string | null>(null);
@@ -880,9 +883,15 @@ export function SessionPage({
                   onError={setMenuError}
                 />
               )}
+              {session && view && (
+                <ExportButton
+                  sessionId={id}
+                  summaryId={shownSummary}
+                  onError={setMenuError}
+                />
+              )}
               {session && (
                 <SessionMenu
-                  hasTranscript={view != null}
                   request={menuRequest}
                   onRequestRead={menuRequestRead}
                   onVersions={() => openVersions()}
@@ -1310,6 +1319,7 @@ export function SessionPage({
                   >
                     <div className="cl-measure">
                       <SummaryView
+                        onShown={setShownSummary}
                         sessionId={id}
                         spaceId={session.space_id}
                         transcriptKey={liveEditsKey(view)}

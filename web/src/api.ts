@@ -108,6 +108,9 @@ export interface SearchResults {
   problems: string[];
 }
 
+export type ExportContent = "tout" | "resume" | "transcript";
+export type ExportFormat = "docx" | "pdf" | "md";
+
 export interface ExportFolder {
   folder: string | null;
   /** There and writable (a disk unplugged, a Drive logged out: no). */
@@ -1230,17 +1233,25 @@ export const api = {
     send<ExportFolder>("PUT", "/api/export", { dossier: folder }),
   /** Opens the Finder's own window on the Mac; resolves once chosen or cancelled. */
   chooseExportFolder: () => send<ExportFolder>("POST", "/api/export/choisir"),
-  exportToFolder: (
+  /** ADR 0098. `ailleurs`: macOS's save window, opened by the service; `fichier` is null when
+   *  it was closed (nothing written). 409: the file exists, asked again with `remplacer`. */
+  exportSession: (
     id: string,
-    content: "resume" | "transcript" | "tout",
-    generationId: number | null,
-    replace: boolean,
+    body: {
+      contenu: ExportContent;
+      format: ExportFormat;
+      resume: number | null;
+      ou: "dossier" | "ailleurs";
+      remplacer: boolean;
+    },
   ) =>
-    send<{ fichier: string; resume: string | null }>("POST", `${sessionPath(id)}/exporter-dossier`, {
-      contenu: content,
-      resume: generationId,
-      remplacer: replace,
-    }),
+    send<{ fichier: string | null; resume: string | null }>(
+      "POST",
+      `${sessionPath(id)}/exporter`,
+      body,
+    ),
+  /** The Finder on a file an export just wrote. */
+  revealFile: (fichier: string) => send<unknown>("POST", "/api/montrer", { fichier }),
   setRetention: (settings: Omit<RetentionSettings, "reminder_days">, leaving = false) =>
     send<RetentionInfo>("PUT", "/api/conservation", settings, leaving),
   keepAudio: (id: string, keep: boolean) =>
@@ -1330,8 +1341,6 @@ export const api = {
     link.download = "";
     link.click();
   },
-  exportUrl: (id: string, contenu: "resume" | "transcript" | "tout", generationId?: number) =>
-    `${sessionPath(id)}/export?contenu=${contenu}${generationId != null ? `&resume=${generationId}` : ""}`,
   updateSpace: (
     id: number,
     changes: Partial<

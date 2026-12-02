@@ -1,11 +1,11 @@
 import { useEffect, useState } from "react";
 import { AlertDialog } from "@astryxdesign/core/AlertDialog";
 import { MoreMenu } from "@astryxdesign/core/MoreMenu";
-import { api, ServiceError, type Session } from "../api.ts";
+import { api, type Session } from "../api.ts";
 import { libraryChanged } from "../library.ts";
 import { leaveMessage } from "../retention.ts";
 
-export type Asking = "audio" | "session" | "replace" | "stop" | null;
+export type Asking = "audio" | "session" | "stop" | null;
 
 /** The session's own options (spec §7.10): keep its audio, delete its audio, delete it
  *  entirely (its processing stopped first, ADR 0070), stop its processing. Each is
@@ -20,11 +20,8 @@ export function SessionMenu({
   onRerun,
   request,
   onRequestRead,
-  hasTranscript = false,
 }: {
   session: Session;
-  /** Its corrected transcript can be read: it can be downloaded. */
-  hasTranscript?: boolean;
   /** A confirmation asked from elsewhere on the page (« Arrêter le traitement »,
    *  « Supprimer la séance… » under a stopped processing): the same windows. */
   request?: Asking;
@@ -37,7 +34,7 @@ export function SessionMenu({
   onError: (message: string) => void;
   /** Done in Coulisses, but something stayed on the disk. */
   onIncomplete: (message: string) => void;
-  /** Done, said in passing (an export written). */
+  /** Done, said in passing (a stop asked). */
   onDone?: (message: string) => void;
 }) {
   const [asking, setAsking] = useState<Asking>(null);
@@ -51,32 +48,6 @@ export function SessionMenu({
     session.job_state === "queued" || session.job_state === "running";
   const removed = session.audio.state === "removed";
   const kept = session.audio.state === "kept";
-
-  const [existing, setExisting] = useState<string | null>(null);
-  const exportNow = async (replace: boolean) => {
-    try {
-      const { fichier, resume } = await api.exportToFolder(
-        session.id,
-        "tout",
-        null,
-        replace,
-      );
-      setAsking(null);
-      onDone?.(
-        resume
-          ? `Exporté dans le dossier : ${fichier} (« ${resume} » et la transcription).`
-          : `Exporté dans le dossier : ${fichier} (la transcription seule : aucun résumé n'est fait).`,
-      );
-    } catch (e) {
-      if (e instanceof ServiceError && e.status === 409) {
-        setExisting(e.message);
-        setAsking("replace");
-      } else {
-        setAsking(null);
-        onError((e as Error).message);
-      }
-    }
-  };
 
   const run = (action: () => Promise<void>) => async () => {
     setWorking(true);
@@ -114,22 +85,6 @@ export function SessionMenu({
                   onClick: () => setAsking("audio"),
                 },
               ]),
-          ...(hasTranscript
-            ? [
-                {
-                  // The browser (or the Dock app's save window) takes the attachment.
-                  label: "Télécharger la transcription (.md)",
-                  onClick: () =>
-                    void run(async () => {
-                      await api.saveExport(api.exportUrl(session.id, "transcript"));
-                    })(),
-                },
-              ]
-            : []),
-          {
-            label: "Exporter vers le dossier",
-            onClick: () => void exportNow(false),
-          },
           ...(onRerun && !removed
             ? [{ label: "Refaire le traitement…", onClick: onRerun }]
             : []),
@@ -196,15 +151,6 @@ export function SessionMenu({
               "Arrêt en cours : il se fera à la fin de l'étape en cours.",
             );
         })}
-      />
-      <AlertDialog
-        isOpen={asking === "replace"}
-        onOpenChange={(open) => !open && setAsking(null)}
-        title="Remplacer le fichier ?"
-        description={`${existing ?? ""} L'export le remplacera ; si vous l'aviez modifié à la main, ces modifications seront perdues.`}
-        actionLabel="Remplacer"
-        cancelLabel="Annuler"
-        onAction={() => void exportNow(true)}
       />
     </>
   );
