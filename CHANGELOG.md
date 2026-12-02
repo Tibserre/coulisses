@@ -10,6 +10,9 @@ la publication lit celle de `main`.
 
 ### Nouveautés
 
+- nomme la voix d'une réplique à remettre quand le service la dit (relecture)
+- demande « Remettre cette réplique ? » à la place d'une réplique disparue (relecture)
+- demande au passage « Remettre votre correction ? » après une relance (relecture)
 - dit la voix d'une réplique à remettre (report)
 - remet une réplique que la nouvelle version n'a pas (report)
 - reprend au passage une correction qui n'a pas suivi (report)
