@@ -87,6 +87,11 @@ def _entries(
             for t in view.turns
             if t.words
         )
+        # A line put back (ADR 0097) opens where it shows: after the line before it.
+        found.extend(
+            ("turn", str(r.after if r.after is not None else 0), r.start, r.text)
+            for r in view.restored
+        )
         found.extend(("note", str(n.id), n.at_s, n.text) for n in view.timed_notes)
     after = notes.after_session(conn, session_id)
     if after is not None and after.text.strip():

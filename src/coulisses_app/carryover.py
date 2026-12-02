@@ -11,7 +11,7 @@ stays viewable; a carried correction is a copy on the new run, undone like any o
 - lines given to another voice, to the new lines lying mostly inside them, when they
   cover at least half of their time;
 - a text correction, only to a new line with exactly the same original text, at the same
-  time;
+  time; a new line there already saying the corrected text needs nothing (a glossary term);
 - a chapter cut, to the new line starting within two seconds of the old one.
 """
 
@@ -35,6 +35,7 @@ from coulisses_app.corrections import (
     ReassignTurns,
     RejectVoiceMatch,
     RemovePhase,
+    RestoreTurn,
     SetPhase,
 )
 from coulisses_app.format import clock
@@ -48,6 +49,9 @@ LINES_SHARE = 0.5
 at least this share of their time."""
 CUT_SLACK_S = 2.0
 """A chapter cut goes to the new line starting this close to the old one."""
+ALREADY = "déjà dans la nouvelle version"
+"""The reason of a text correction the new version already says (a glossary term). Stored
+in `edit_carryover.reason` and read back by it (`corrections._already`): never reworded."""
 
 
 class Carried(BaseModel):
@@ -102,20 +106,13 @@ def _text(t: AttributedTranscript, i: int) -> str:
     return " ".join(w.text for w in t.words[turn.first_word : turn.end_word])
 
 
-def plan(
+def _voices(
     source: AttributedTranscript,
     target: AttributedTranscript,
-    edits: list[tuple[int, AnyRequest]],
-    *,
-    names: dict[str, str],
-    descriptions: dict[int, str],
-) -> list[Carried]:
-    """What becomes of each correction in force on `source` (in the order made), on
-    `target`. A correction another one later replaced (an earlier name of the same voice,
-    an earlier text of the same line) is not considered: only what the user sees."""
-    shared = _turn_overlaps(source, target)
-
-    # Old voice → new voice, by speaking time.
+    shared: dict[int, dict[int, float]],
+) -> tuple[dict[str, str], dict[tuple[str, str], float]]:
+    """Old voice → the new voice holding at least `NAME_SHARE` of its speaking time; and the
+    seconds each pair shares."""
     voice_time: dict[str, float] = defaultdict(float)
     pair_time: dict[tuple[str, str], float] = defaultdict(float)
     for i, turn in enumerate(source.turns):
@@ -134,6 +131,48 @@ def plan(
     for old in list(voice_of):
         if held[old] < NAME_SHARE * voice_time[old]:
             del voice_of[old]
+    return voice_of, pair_time
+
+
+def voice_map(source: AttributedTranscript, target: AttributedTranscript) -> dict[str, str]:
+    """The new voice of each old one, by speaking time, as names are carried."""
+    return _voices(source, target, _turn_overlaps(source, target))[0]
+
+
+def place_at(target: AttributedTranscript, start: float | None, end: float | None) -> int | None:
+    """The line of `target` sharing most time between `start` and `end`; None without one."""
+    if start is None or end is None:
+        return None
+    best: tuple[float, int] | None = None
+    for j, t in enumerate(target.turns):
+        if t.start is None or t.end is None:
+            continue
+        seconds = min(t.end, end) - max(t.start, start)
+        if seconds > 0 and (best is None or seconds > best[0]):
+            best = (seconds, j)
+    return best[1] if best else None
+
+
+def place(source: AttributedTranscript, target: AttributedTranscript, turn: int) -> int | None:
+    """The line of `target` sharing most time with line `turn` of `source`: where a text
+    correction not carried over would be put back (ADR 0097); None without one."""
+    near = _turn_overlaps(source, target).get(turn, {})
+    return max(near, key=lambda j: near[j]) if near else None
+
+
+def plan(
+    source: AttributedTranscript,
+    target: AttributedTranscript,
+    edits: list[tuple[int, AnyRequest]],
+    *,
+    names: dict[str, str],
+    descriptions: dict[int, str],
+) -> list[Carried]:
+    """What becomes of each correction in force on `source` (in the order made), on
+    `target`. A correction another one later replaced (an earlier name of the same voice,
+    an earlier text of the same line) is not considered: only what the user sees."""
+    shared = _turn_overlaps(source, target)
+    voice_of, pair_time = _voices(source, target, shared)
 
     # The old voices the user made one (merges), each group under its final label.
     joined: dict[str, str] = {}
@@ -319,6 +358,23 @@ def plan(
                 original = _text(source, request.turn)
                 near = shared.get(request.turn, {})
                 same = [j for j in near if _text(target, j) == original]
+                wanted = " ".join(request.text.split())
+                said = [j for j in near if _text(target, j) == wanted]
+                if not same and said:
+                    # Transcribed as corrected (a glossary term added): nothing to redo. Still
+                    # written, so that it follows the next versions too.
+                    line = max(said, key=lambda j: near[j])
+                    results.append(
+                        Carried(
+                            edit_id=edit_id,
+                            description=what,
+                            applied=True,
+                            reason=ALREADY,
+                            copy_request=request.model_copy(update={"turn": line}),
+                            anchor=span([line]),
+                        )
+                    )
+                    continue
                 if not same:
                     refused(
                         "cette réplique a changé dans la nouvelle version"
@@ -336,6 +392,32 @@ def plan(
                         anchor=span([line]),
                     )
                 )
+            case RestoreTurn():
+                line = place_at(target, request.start, request.end)
+                if line is not None and _text(target, line) == request.text:
+                    results.append(
+                        Carried(
+                            edit_id=edit_id,
+                            description=what,
+                            applied=True,
+                            reason=ALREADY,
+                            copy_request=EditText(turn=line, text=request.text),
+                            anchor=span([line]),
+                        )
+                    )
+                elif line is not None:
+                    refused("cette réplique a changé dans la nouvelle version")
+                else:  # still missing: put back again, its voice followed
+                    voice = new_voice(request.speaker)[0] if request.speaker else None
+                    results.append(
+                        Carried(
+                            edit_id=edit_id,
+                            description=what,
+                            applied=True,
+                            copy_request=request.model_copy(update={"speaker": voice}),
+                            anchor=(request.start, request.end),
+                        )
+                    )
             case SetPhase() | RemovePhase():
                 at = (
                     source.turns[request.turn].start
@@ -383,7 +465,7 @@ def carry(
     if not in_force:
         return []
     rows = conn.execute(
-        "SELECT id, payload FROM edit WHERE session_id = ? AND run_id = ? AND kind != ?"
+        "SELECT id, payload, created_at FROM edit WHERE session_id = ? AND run_id = ? AND kind != ?"
         " ORDER BY id",
         (session_id, source_run, EditKind.REVERT.value),
     ).fetchall()
@@ -402,6 +484,7 @@ def carry(
         names=names,
         descriptions={e.id: e.description for e in view.edits},
     )
+    made_at = {row["id"]: row["created_at"] for row in rows}
     now = now_iso()
     for result in results:
         copy_id: int | None = None
@@ -417,7 +500,7 @@ def carry(
                     result.person_id,
                     result.anchor[0],
                     result.anchor[1],
-                    now,
+                    made_at[result.edit_id],  # when the user made it, not when it was carried
                 ),
             )
             copy_id = cursor.lastrowid

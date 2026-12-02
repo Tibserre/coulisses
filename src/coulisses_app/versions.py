@@ -285,7 +285,8 @@ def list_versions(data: DataDir, session_id: str) -> Versions:
             r["target_run_id"]: (r["applied"], r["refused"])
             for r in conn.execute(
                 "SELECT c.target_run_id, SUM(c.outcome = 'applied') AS applied,"
-                " SUM(c.outcome != 'applied') AS refused FROM edit_carryover c"
+                " SUM(c.outcome != 'applied' AND c.settled IS NULL) AS refused"
+                " FROM edit_carryover c"
                 " JOIN run r ON r.id = c.target_run_id WHERE r.session_id = ?"
                 " GROUP BY c.target_run_id",
                 (session_id,),

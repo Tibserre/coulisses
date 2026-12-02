@@ -61,6 +61,7 @@ Vocabulaire unique du projet. **Interface, docs et prompts** utilisent le terme 
 | Empreinte vocale | `speaker_embedding` | Vecteur caractérisant la voix d'un locuteur. Conservée après purge. |
 | Profil vocal | `voice_profile` | La voix d'une personne de l'espace, faite des empreintes des voix nommées d'après elle. Recalculé à chaque fois, jamais stocké (ADR 0057). |
 | Voix reconnue | `voice_proposal` | Proposition « C'est Marie ? » pour une voix sans nom proche du profil vocal d'une personne. Jamais appliquée sans l'utilisateur ; la refuser est une correction (`reject_voice_match`). |
+| Réplique remise | `restore_turn` | Réplique que la nouvelle version n'a pas, remise par l'utilisateur au « oui » de « Remettre cette réplique ? » : son texte, son heure et sa voix de la version précédente, sans temps de mot (ADR 0097). S'annule comme une correction. |
 | Transcription (sortie) | `transcript` | Sortie de `transcribe` ou `align` : les mots d'une séance, horodatés si mesurés. |
 | Diarisation (sortie) | `diarization` | Sortie de `diarize` : les segments de locuteurs et la liste des locuteurs. |
 | Mot | `word` | Unité du transcript : texte, début et fin (mesurés, ou absents avant alignement), confiance de la transcription (`asr_confidence`), locuteur. |

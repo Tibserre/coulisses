@@ -1,6 +1,6 @@
 # 0028 — Relancer une étape : une nouvelle version, complète ou rien, et le report des corrections par le temps mesuré
 
-Statut : Acceptée (2026-10-07, choix de l'utilisateur sur la forme de la relance, le schéma, les seuils du report et le sélecteur de version).
+Statut : Acceptée (2026-10-07, choix de l'utilisateur sur la forme de la relance, le schéma, les seuils du report et le sélecteur de version). Complétée par 0097 (ce qui n'a pas suivi se reprend au passage).
 
 ## Contexte
 La spec veut que chaque étape se relance seule, que l'aval soit marqué périmé et jamais supprimé, et que les corrections soient reportées sur la nouvelle version, avec la liste de ce qui ne l'a pas été (§7.4, §7.6, P5, P8). Jusqu'ici, une correction était attachée à une exécution « qui a dit quoi » précise : une nouvelle exécution repartait de zéro, et les corrections de l'ancienne n'étaient que comptées.
@@ -16,7 +16,7 @@ La spec parlait aussi de relancer « avec un autre moteur ». La V1 n'a qu'un pr
   - une nouvelle voix appartient au groupe de voix (fusionnées par l'utilisateur) qui en tient le plus. Une autre voix retrouvée dedans ne la reprend pas : ni son nom, ni sa fusion, qui emporteraient les répliques d'une autre personne ;
   - une fusion suit les deux voix (déjà une seule : rien à écrire) ;
   - des répliques données à une voix vont aux nouvelles répliques qui sont surtout faites d'elles, si elles en couvrent au moins la moitié du temps ; si certaines ne se retrouvent pas, le report est « en partie » et listé lui aussi ;
-  - une correction de texte ne va qu'à une réplique de texte d'origine identique, au même moment ;
+  - une correction de texte ne va qu'à une réplique de texte d'origine identique, au même moment. Si la nouvelle réplique, au même moment, dit déjà exactement le texte corrigé (un terme ajouté au glossaire, par exemple), rien n'est à reprendre : la correction compte comme reportée, « déjà dans la nouvelle version », et sa copie est écrite quand même sur cette réplique, pour qu'elle suive aussi les versions suivantes (2026-11-30) ;
   - une coupure de chapitre va à la réplique qui commence à deux secondes près ;
   - seule compte la dernière correction en vigueur d'un nom ou d'un texte.
 - Une correction reportée est une **copie** sur la nouvelle exécution : elle s'annule comme les autres. Le lien entre l'original et la copie, ou la raison du non-report, est dans `edit_carryover` (migration 0006).
@@ -26,7 +26,7 @@ La spec parlait aussi de relancer « avec un autre moteur ». La V1 n'a qu'un pr
 
 ## Conséquences
 - Pendant une relance de 15 minutes, la relecture continue. Ce qui est corrigé pendant ce temps est reporté à la fin.
-- Après une relance de la séparation des voix, presque tout se reporte. Après une nouvelle transcription, les corrections de texte sur les passages retranscrits différemment sont listées, avec le texte corrigé pour le reprendre à la main.
+- Après une relance de la séparation des voix, presque tout se reporte. Après une nouvelle transcription, les corrections de texte sur les passages retranscrits autrement (ni le texte d'origine, ni le texte corrigé) sont listées, avec le texte corrigé pour le reprendre à la main.
 - Les chapitres sont redétectés après chaque nouvelle version ; les résumés faits sur l'ancienne se signalent comme faits sur une autre version.
 - Le premier traitement suit la même règle : ses exécutions deviennent actives ensemble, à la fin.
 
