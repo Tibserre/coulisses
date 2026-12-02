@@ -91,6 +91,13 @@ export function shownMinutes(was: number | null, now: number | null): number | n
   return now === null ? was : was === null ? now : Math.min(was, now);
 }
 
+/** The line slides instead of filling while it reads 0 %, a stage running: the same rule
+ *  as « démarre ». A few thousandths drawn as a width would be an empty line that does not
+ *  move (ADR 0096). */
+export function lineSlides(line: number, running: boolean): boolean {
+  return running && Math.floor(line * 100) === 0;
+}
+
 /** What a step says after its name: « démarre » at zero, then its share in whole percent. */
 export function stepValue(share: number, plural: boolean): string {
   const percent = Math.floor(share * 100);

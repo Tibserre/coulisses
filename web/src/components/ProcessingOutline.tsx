@@ -5,7 +5,7 @@ import { Check, PenLine, Star, TriangleAlert } from "lucide-react";
 import { api, type Preview, type Rerun, type SessionDetail } from "../api.ts";
 import { formatClock } from "../format.ts";
 import { outlineRows } from "../outline.ts";
-import { processingDiscs, shownMinutes, stepValue } from "../processing.ts";
+import { lineSlides, processingDiscs, shownMinutes, stepValue } from "../processing.ts";
 import { RERUN_DOING } from "../versions.ts";
 import { KIND_LABEL } from "../transcript.ts";
 
@@ -95,7 +95,7 @@ function ProcessingTime({
   const since = useSince(detail.session.processing_started_at);
   const queued = detail.session.job_state === "queued";
   const line = discs.joining ? 1 : Math.min(discs.text, discs.voices);
-  const sliding = line === 0 && (discs.textRunning || discs.voicesRunning);
+  const sliding = lineSlides(line, discs.textRunning || discs.voicesRunning);
   const step = (share: number, running: boolean): StepState =>
     share >= 1 ? "done" : running || share > 0 ? "run" : "todo";
   const say = detail.session.processing_starts_at
