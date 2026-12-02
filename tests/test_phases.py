@@ -11,7 +11,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from coulisses_app import corrections, marks
-from coulisses_app.corrections import RemovePhase, SetPhase, _replay
+from coulisses_app.corrections import RemovePhase, RestoredTurn, SetPhase, _replay
 from coulisses_app.marks import Marker, TimedNote
 from coulisses_app.paths import DataDir
 from coulisses_app.phases import (
@@ -171,6 +171,31 @@ def test_chapter_changes_are_described_for_the_history() -> None:
 
 
 # -- in the transcript sent to the model -------------------------------------------------
+
+
+def test_lines_put_back_are_sent_in_their_place() -> None:
+    v = _replay(TRANSCRIPT, "attribute-a", [], PEOPLE, {})
+    back = [
+        RestoredTurn(edit_id=1, after=1, start=2.5, end=2.9, speaker="2", text="très bien"),
+        RestoredTurn(edit_id=2, after=2, start=None, end=None, speaker="9", text="hein"),
+        RestoredTurn(edit_id=3, after=None, start=None, end=None, speaker="7", text="allô"),
+    ]
+    texts = [
+        line.text for line in assembly.transcript_lines(v.model_copy(update={"restored": back}))
+    ]
+    assert texts == [
+        "[--:--] Locuteur 1 : allô",
+        "[0:00] Locuteur 1 : Bonjour Kathy",
+        "[0:02] Locuteur 2 : ça va",
+        "[0:02] Locuteur 2 : très bien",
+        "[0:03] (passage non transcrit jusqu'à 0:04)",
+        "[0:05] Locuteur 1 : encore",
+        "[--:--] Locuteur inconnu : hein",
+        "[0:06] Locuteur 3 : moi",
+    ]
+    astray = RestoredTurn(edit_id=4, after=99, start=None, end=None, speaker="2", text="perdue")
+    with pytest.raises(ValueError, match="perdue"):
+        assembly.transcript_lines(v.model_copy(update={"restored": [astray]}))
 
 
 def test_chapters_head_their_lines_in_the_transcript_sent() -> None:
