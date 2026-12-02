@@ -10,6 +10,7 @@ la publication lit celle de `main`.
 
 ### Nouveautés
 
+- exporte une séance en Word et en PDF (export)
 - nomme la voix d'une réplique à remettre quand le service la dit (relecture)
 - demande « Remettre cette réplique ? » à la place d'une réplique disparue (relecture)
 - demande au passage « Remettre votre correction ? » après une relance (relecture)
