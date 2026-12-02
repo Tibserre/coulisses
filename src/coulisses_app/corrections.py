@@ -273,6 +273,10 @@ class NotCarried(BaseModel):
     turn: int | None = None
     """For a text correction: the line of this version covering its passage, where « oui »
     puts it back (ADR 0097); None when no line does."""
+    speaker: str | None = None
+    """When no line covers it: the voice of this version « oui » would give the line put
+    back (found by time); None when none holds it, or when its line could not be read on
+    its own version (never expected: « oui » then says why). Not a promise of « unknown »."""
 
 
 class Carryover(BaseModel):
@@ -432,6 +436,7 @@ def build_view(
     run_id: str | None = None,
     recognise: bool = True,
     provisional: tuple[str, PhaseDetection] | None = None,
+    place_waiting: bool = True,
 ) -> CorrectedView | None:
     """The corrected view of the session's active « who said what » run (or of another of
     its runs, with that run's own corrections); None before it exists. `recognise`: in a
@@ -459,7 +464,7 @@ def build_view(
         already = _already(conn, run_id)
     finally:
         conn.close()
-    if carried is not None and waiting:
+    if carried is not None and waiting and place_waiting:
         from coulisses_app.carryover import place, place_at  # they read corrections here
 
         source = read_output(data.run_dir(session_id, carried.from_run_id), AttributedTranscript)
@@ -498,6 +503,14 @@ def build_view(
         already=already,
     )
     view.carryover = carried
+    if carried is not None and waiting and place_waiting:
+        for item in carried.not_carried:
+            if item.edit_id in waiting and item.turn is None and item.text is not None:
+                try:
+                    back = _line_back(data, session_id, item.edit_id, view, item.text)
+                except CorrectionError:
+                    continue  # its line is gone from its own version: « oui » says it
+                item.speaker = back.speaker
     if recognition:
         from coulisses_app import voices  # it reads the journal through this module
 
@@ -1253,7 +1266,7 @@ def _line_back(
         start, end, speaker = request.start, request.end, request.speaker
     else:
         assert isinstance(request, EditText)
-        former = build_view(data, session_id, run_id=before, recognise=False)
+        former = build_view(data, session_id, run_id=before, recognise=False, place_waiting=False)
         assert former is not None
         line = next((t for t in former.turns if t.index == request.turn), None)
         if line is None:

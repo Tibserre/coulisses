@@ -177,7 +177,7 @@ def test_a_line_the_new_version_lacks_is_put_back_as_it_was(
     edit_id = as_if_changed(data, session_id)
     monkeypatch.setattr(carryover, "place", lambda *_: None)  # as if no line covered it
     [waiting] = view(data, session_id).carryover.not_carried  # type: ignore[union-attr]
-    assert waiting.turn is None
+    assert waiting.turn is None and waiting.speaker is not None  # the voice « oui » gives
     former = corrections.build_view(data, session_id, run_id=shown_before(data, session_id))
     assert former is not None
     line = former.turns[0]
@@ -192,7 +192,7 @@ def test_a_line_the_new_version_lacks_is_put_back_as_it_was(
     now = view(data, session_id)
     [back] = now.restored
     assert (back.start, back.end, back.text) == (line.start, line.end, "bonjour Kathy")
-    assert back.speaker in {s.label for s in now.speakers}  # its voice, carried
+    assert back.speaker == waiting.speaker  # the voice said in the question
     assert now.carryover is not None and now.carryover.not_carried == []
     [put] = [e for e in now.edits if e.kind == "restore_turn"]
     assert put.description.startswith("Réplique remise à")
