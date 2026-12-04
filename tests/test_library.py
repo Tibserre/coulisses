@@ -173,8 +173,9 @@ def test_the_export_writes_in_the_chosen_folder_and_never_replaces_silently(
 ) -> None:
     session_id = processed(data, recording)
     client = client_for(data)
-    url = f"/api/seances/{session_id}/exporter-dossier"
-    assert client.post(url, json={}).status_code == 422  # no folder chosen yet
+    url = f"/api/seances/{session_id}/exporter"
+    here = {"format": "md", "ou": "dossier"}
+    assert client.post(url, json=here).status_code == 422  # no folder chosen yet
 
     assert client.put("/api/export", json={"dossier": str(tmp_path / "absent")}).status_code == 422
     folder = tmp_path / "Mon Drive" / "Troupe"
@@ -182,23 +183,25 @@ def test_the_export_writes_in_the_chosen_folder_and_never_replaces_silently(
     chosen = client.put("/api/export", json={"dossier": str(folder)}).json()
     assert chosen == {"folder": str(folder.resolve()), "present": True}
 
-    first = client.post(url, json={"contenu": "transcript"})
+    first = client.post(url, json={**here, "contenu": "transcript"})
     assert first.status_code == 200, first.text
-    assert first.json()["resume"] is None  # no summary yet: the transcript only, said
-    written = folder / first.json()["fichier"]
+    assert first.json()["resume"] is None
+    written = Path(first.json()["fichier"])
+    assert written.parent == folder.resolve()
     assert "bonjour" in written.read_text(encoding="utf-8")
     assert [p.name for p in folder.iterdir()] == [written.name]  # nothing half-written left
 
-    again = client.post(url, json={"contenu": "transcript"})
+    again = client.post(url, json={**here, "contenu": "transcript"})
     assert again.status_code == 409
     written.write_text("modifié à la main", encoding="utf-8")
-    assert client.post(url, json={"contenu": "transcript", "remplacer": True}).status_code == 200
+    replaced = client.post(url, json={**here, "contenu": "transcript", "remplacer": True})
+    assert replaced.status_code == 200
     assert "bonjour" in written.read_text(encoding="utf-8")
 
     folder.rename(tmp_path / "ailleurs")
     gone = client.get("/api/export").json()
     assert gone["present"] is False
-    refused = client.post(url, json={})
+    refused = client.post(url, json={**here, "contenu": "transcript"})
     assert refused.status_code == 422 and "introuvable" in refused.json()["detail"]
     conn = connect(data)
     try:
@@ -312,11 +315,18 @@ def test_the_export_says_which_summary_it_wrote(
     folder.mkdir(parents=True)
     (folder / "output.md").write_text("- La fin à deux voix.", encoding="utf-8")
 
-    name, written = exports.export_to_folder(
-        data, session_id, summary=True, transcript=True, generation_id=None, replace=False
+    path, written = exports.export(
+        data,
+        session_id,
+        summary=True,
+        transcript=True,
+        generation_id=None,
+        fmt="md",
+        where="dossier",
+        replace=False,
     )
-    assert written is not None
-    text = (tmp_path / name).read_text(encoding="utf-8")
+    assert path is not None and written is not None
+    text = Path(path).read_text(encoding="utf-8")
     assert f"## {written}" in text and "La fin à deux voix" in text
 
 

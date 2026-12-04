@@ -94,7 +94,7 @@ export function ExportButton({
   const run = async (replace: boolean) => {
     setState({ kind: "busy" });
     try {
-      const { fichier, resume } = await api.exportSession(sessionId, {
+      const { fichier } = await api.exportSession(sessionId, {
         contenu: content,
         format: choice.format,
         resume: content === "transcript" ? null : summaryId,
@@ -103,13 +103,6 @@ export function ExportButton({
       });
       // Null: macOS's window closed, nothing written; the button is itself again, silently.
       setState(fichier ? { kind: "done", file: fichier } : { kind: "idle" });
-      // A summary asked and none could be read: the file has the transcript alone (P8).
-      if (fichier && content !== "transcript" && resume === null)
-        onError(
-          content === "tout"
-            ? "Le fichier ne contient pas de résumé : aucun n'a pu être lu. La transcription y est."
-            : "Le fichier ne contient pas de résumé : aucun n'a pu être lu.",
-        );
     } catch (e) {
       setState({ kind: "idle" });
       if (e instanceof ServiceError && e.status === 409) setExisting(e.message);

@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from coulisses_app import bundle, jobs
+from coulisses_app import bundle, jobs, summaries
 from coulisses_app.api import create_app
 from coulisses_app.paths import DataDir
 from coulisses_app.processing import Processor
@@ -403,10 +403,9 @@ def test_markdown_export_holds_the_summary_and_the_corrected_transcript(
     client: TestClient, data: DataDir, recording: Path, fake_model: FakeModel
 ) -> None:
     session_id = summarized(client, data, recording, fake_model)
-    response = client.get(f"/api/seances/{session_id}/export", params={"contenu": "tout"})
-    assert response.status_code == 200
-    assert "attachment" in response.headers["content-disposition"]
-    text = response.text
+    _, text, _ = summaries.export_markdown(
+        data, session_id, summary=True, transcript=True, generation_id=None
+    )
     assert "## Résumé Impro" in text and "## Décisions" in text
     assert "## Transcription" in text and "bonjour" in text
 

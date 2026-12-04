@@ -14,7 +14,6 @@ from datetime import UTC, datetime
 from importlib.metadata import version
 from pathlib import Path
 from typing import Annotated, Any, Literal
-from urllib.parse import quote
 
 from coulisses.api import (
     ChainConfig,
@@ -399,20 +398,6 @@ class Exported(BaseModel):
 
 class ShowRequest(BaseModel):
     fichier: str
-
-
-class FolderExportRequest(BaseModel):
-    contenu: str = "tout"
-    """resume, transcript or tout."""
-    resume: int | None = None
-    remplacer: bool = False
-    """Replace a file of the same name already in the folder (asked to the user first)."""
-
-
-class FolderExported(BaseModel):
-    fichier: str
-    resume: str | None
-    """The summary written in it (its action's name); None: the transcript only."""
 
 
 class KeepAudioRequest(BaseModel):
@@ -1371,26 +1356,6 @@ def create_app(
         assert session is not None
         return session
 
-    @app.get("/api/seances/{session_id}/export")
-    def export(session_id: str, contenu: str = "tout", resume: int | None = None) -> Response:
-        if contenu not in ("resume", "transcript", "tout"):
-            raise HTTPException(status_code=422, detail="Contenu inconnu.")
-        try:
-            name, text, _ = summaries.export_markdown(
-                data,
-                session_id,
-                summary=contenu in ("resume", "tout"),
-                transcript=contenu in ("transcript", "tout"),
-                generation_id=resume,
-            )
-        except KeyError as exc:
-            raise _not_found("Séance introuvable.") from exc
-        return Response(
-            text,
-            media_type="text/markdown; charset=utf-8",
-            headers={"Content-Disposition": f"attachment; filename*=UTF-8''{quote(name)}"},
-        )
-
     @app.patch("/api/espaces/{space_id}")
     def update_space(space_id: int, demande: SpaceRequest) -> spaces.Space:
         return spaces.update_space(
@@ -1530,23 +1495,6 @@ def create_app(
             return exports.set_folder(conn, chosen) if chosen else exports.get_folder(conn)
         finally:
             conn.close()
-
-    @app.post("/api/seances/{session_id}/exporter-dossier")
-    def export_to_folder(session_id: str, demande: FolderExportRequest) -> FolderExported:
-        if demande.contenu not in ("resume", "transcript", "tout"):
-            raise HTTPException(status_code=422, detail="Contenu inconnu.")
-        try:
-            name, written = exports.export_to_folder(
-                data,
-                session_id,
-                summary=demande.contenu in ("resume", "tout"),
-                transcript=demande.contenu in ("transcript", "tout"),
-                generation_id=demande.resume,
-                replace=demande.remplacer,
-            )
-        except exports.FileExistsInFolderError as exc:
-            raise HTTPException(status_code=409, detail=str(exc)) from exc
-        return FolderExported(fichier=name, resume=written)
 
     @app.post("/api/seances/{session_id}/exporter")
     def export_session(session_id: str, demande: ExportRequest) -> Exported:
