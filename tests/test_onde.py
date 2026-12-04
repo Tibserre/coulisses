@@ -31,6 +31,9 @@ def envelope(client: TestClient, session_id: str, bars: int) -> dict:
     wait_for(lambda: answers.append(client.get(url)) or answers[-1].status_code != 409)
     assert answers[0].status_code == 409  # never measured while the page asked for it
     assert answers[-1].status_code == 200, answers[-1].text
+    # Given as soon as written, a moment before its measure is said done: a purge meanwhile
+    # is refused (« réessayez dans un instant »), as it should be.
+    wait_for(lambda: not waveform.busy(session_id))
     return answers[-1].json()
 
 
