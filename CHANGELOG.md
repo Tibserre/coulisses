@@ -25,6 +25,8 @@ la publication lit celle de `main`.
 
 ### Corrections
 
+- laisse le service dire qu'un résumé demandé est introuvable (seance)
+- refuse un résumé demandé mais introuvable (export)
 - laisse la relecture prendre la place du traitement, sans rien entre (traitement)
 - fait glisser la ligne tant qu'elle se lit 0 % (traitement)
 - ne demande plus de reprendre une correction déjà dans la nouvelle version (report)
