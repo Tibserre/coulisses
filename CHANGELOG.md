@@ -6,6 +6,12 @@ messages de commit (`scripts/release.py`, convention dans `CLAUDE.md`). À chaqu
 La section d'une version se réécrit pour les utilisateurs après `publier.py --numeroter` :
 la publication lit celle de `main`.
 
+## Non publié
+
+### Nouveautés
+
+- lit les répliques remises à leur place dans lire_transcript (connecteur)
+
 ## v0.44.0 — 2026-12-11
 
 ### Nouveautés
