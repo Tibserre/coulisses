@@ -754,3 +754,13 @@ test("a batch of corrections is listed and named once", () => {
   assert.equal(shown.id, 3);
   assert.equal(editLabel(shown, halfUndone), "Texte corrigé sur 2 répliques");
 });
+
+test("the time of the line heard pauses, then goes on; another plays from its start", async () => {
+  const { timeButton } = await import("./transcript.ts");
+  assert.deepEqual(timeButton(65, true, true), { label: "Mettre en pause", toggles: true });
+  assert.deepEqual(timeButton(65, true, false), { label: "Reprendre la lecture", toggles: true });
+  assert.deepEqual(timeButton(65, false, true), {
+    label: "Lire à partir de 1:05",
+    toggles: false,
+  });
+});

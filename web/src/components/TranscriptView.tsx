@@ -11,6 +11,7 @@ import {
   Star,
   ChevronRight,
   Ellipsis,
+  Pause,
   Play,
   RotateCcw,
   SpellCheck,
@@ -40,6 +41,7 @@ import {
   putBackVoice,
   isDoubtful,
   speakerTitle,
+  timeButton,
   wordTip,
 } from "../transcript.ts";
 import type { Playback } from "../usePlayback.ts";
@@ -131,10 +133,16 @@ function TimeLink({
   t,
   isCurrent,
   onSeek,
+  playing = false,
+  onToggle,
 }: {
   t: number | null;
   isCurrent: boolean;
   onSeek: (t: number) => void;
+  /** This line is being heard: its button pauses, in sight without hovering. */
+  playing?: boolean;
+  /** Given on the line being heard: pause there, or go on where the sound stopped. */
+  onToggle?: () => void;
 }) {
   if (t == null) {
     return (
@@ -143,21 +151,28 @@ function TimeLink({
       </span>
     );
   }
+  const button = timeButton(t, isCurrent && !!onToggle, playing);
   return (
     <button
       type="button"
       className="cl-time"
       data-current={isCurrent || undefined}
+      data-playing={playing || undefined}
       onClick={(e) => {
-        onSeek(t);
+        if (button.toggles && onToggle) onToggle();
+        else onSeek(t);
         // Hand the keyboard back to the player: Space plays or pauses again.
         e.currentTarget.blur();
       }}
-      aria-label={`Lire à partir de ${formatClock(t)}`}
+      aria-label={button.label}
     >
       <span className="cl-time__label">{formatClock(t)}</span>
       <span className="cl-time__play" aria-hidden>
-        <Play size={14} strokeWidth={2} fill="currentColor" />
+        {playing ? (
+          <Pause size={14} strokeWidth={2} fill="currentColor" />
+        ) : (
+          <Play size={14} strokeWidth={2} fill="currentColor" />
+        )}
       </span>
     </button>
   );
@@ -394,12 +409,17 @@ function EditableText({
 const TurnLine = memo(function TurnLine({
   row,
   currentWord,
+  playing,
   onSeek,
+  onToggle,
   editing,
   voices,
   startsChapter,
 }: {
   row: TurnRow;
+  /** The sound plays, and this line is the one heard. */
+  playing: boolean;
+  onToggle: () => void;
   /** A chapter already starts at this line. */
   startsChapter: boolean;
   /** Index of the word being heard in this line; null if it is not being heard. */
@@ -452,7 +472,13 @@ const TurnLine = memo(function TurnLine({
           onChange={() => undefined}
           onClick={(e) => editing.toggleSelected(turn.index, e.shiftKey)}
         />
-        <TimeLink t={turn.start} isCurrent={isCurrent} onSeek={onSeek} />
+        <TimeLink
+          t={turn.start}
+          isCurrent={isCurrent}
+          onSeek={onSeek}
+          playing={playing}
+          onToggle={onToggle}
+        />
       </div>
       <div className="cl-turn__body">
         <div className="cl-turn__head">
@@ -1099,7 +1125,9 @@ export function TranscriptView({
                       ? current.word
                       : null
                   }
+                  playing={pb.playing && current?.row.turn.index === row.turn.index}
                   onSeek={pb.seek}
+                  onToggle={pb.toggle}
                   editing={editing}
                   voices={model.speakers}
                   startsChapter={starts.has(row.turn.index)}

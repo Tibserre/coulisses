@@ -3,6 +3,7 @@
  * untranscribed stretches in between, a heading at each chapter, each line with its voice.
  * Times are the engine's, measured or absent: nothing here estimates one (P2).
  */
+import { formatClock } from "./format.ts";
 import type {
   CorrectedView,
   EditInfo,
@@ -730,4 +731,16 @@ export function listedEdits(edits: readonly EditInfo[]): EditInfo[] {
   return [...edits]
     .reverse()
     .flatMap((e) => (!e.batch ? [e] : seen.has(e.batch) ? [] : (seen.add(e.batch), [shownFor.get(e.batch)!])));
+}
+
+/** The time in a line's margin is its play button. On the line being heard it pauses, and
+ *  then goes on where the sound stopped; elsewhere it plays from the line's start. */
+export function timeButton(
+  t: number,
+  current: boolean,
+  playing: boolean,
+): { label: string; toggles: boolean } {
+  if (current && playing) return { label: "Mettre en pause", toggles: true };
+  if (current) return { label: "Reprendre la lecture", toggles: true };
+  return { label: `Lire à partir de ${formatClock(t)}`, toggles: false };
 }

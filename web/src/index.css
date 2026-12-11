@@ -634,12 +634,14 @@ button.cl-time {
   color: var(--color-accent);
 }
 
+.cl-time[data-playing] .cl-time__label,
 .cl-turn:hover .cl-time__label,
 .cl-gap:hover .cl-time__label {
   opacity: 0;
   transform: translateX(-6px);
 }
 
+.cl-time[data-playing] .cl-time__play,
 .cl-turn:hover .cl-time__play,
 .cl-gap:hover .cl-time__play {
   opacity: 1;
