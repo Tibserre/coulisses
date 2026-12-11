@@ -10,28 +10,16 @@ la publication lit celle de `main`.
 
 ### Nouveautés
 
-- ajoute le bouton « Exporter » en Word, PDF ou Markdown (seance)
-- exporte une séance en Word et en PDF (export)
-- nomme la voix d'une réplique à remettre quand le service la dit (relecture)
-- demande « Remettre cette réplique ? » à la place d'une réplique disparue (relecture)
-- demande au passage « Remettre votre correction ? » après une relance (relecture)
-- dit la voix d'une réplique à remettre (report)
-- envoie au modèle et à l'export les répliques remises (redaction)
-- remet une réplique que la nouvelle version n'a pas (report)
-- reprend au passage une correction qui n'a pas suivi (report)
-- lit l'heure de début donnée par le service (traitement)
-- montre le temps qui reste en grand, une ligne et trois étapes (traitement)
-- donne l'heure où le traitement en cours a démarré (seances)
+- Un bouton « Exporter », en haut à droite de chaque séance, enregistre tout, le résumé seul ou la transcription seule, en Word, en PDF ou en Markdown, dans votre dossier d'export ou ailleurs. Une fois le fichier écrit, « Montrer dans le Finder » vous y mène. Les anciens exports du menu « ⋯ » disparaissent.
+- Pendant un traitement, le temps qui reste s'affiche en grand, avec l'heure du démarrage, une ligne qui avance et les trois étapes, y compris pendant une relance. À la fin, la transcription prend simplement sa place.
+- Quand vous refaites le texte d'une séance que vous aviez corrigée, Coulisses vous dit si toutes vos corrections ont suivi. Sinon, il vous les propose une à une, au fil de la lecture : « Remettre votre correction ? ». Entrée la remet, Échap passe.
+- Si une réplique corrigée a disparu de la nouvelle version, sa place est marquée et Coulisses demande « Remettre cette réplique ? », en nommant la voix. Une réplique remise compte ensuite dans les résumés et dans les exports. Le connecteur des assistants ne la voit pas encore.
+- La fenêtre de mise à jour montre les nouveautés de chaque version que vous auriez sautée, pas seulement la dernière.
 
 ### Corrections
 
-- laisse le service dire qu'un résumé demandé est introuvable (seance)
-- refuse un résumé demandé mais introuvable (export)
-- laisse la relecture prendre la place du traitement, sans rien entre (traitement)
-- fait glisser la ligne tant qu'elle se lit 0 % (traitement)
-- ne demande plus de reprendre une correction déjà dans la nouvelle version (report)
-- fait passer un reflet étroit, et aucun sur une ligne courte (traitement)
-- montre le temps en grand pendant une relance (traitement)
+- Un export qui demande le résumé d'une séance qui n'en a pas est refusé, au lieu d'écrire la transcription seule sans le dire.
+- Coulisses ne demande plus de reprendre une correction que la nouvelle version contient déjà.
 
 ## v0.43.0 — 2026-11-27
 
