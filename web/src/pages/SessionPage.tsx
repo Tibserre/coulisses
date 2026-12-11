@@ -101,6 +101,8 @@ import {
   voiceTurns,
   voicesToName,
   liveEditsKey,
+  editLabel,
+  listedEdits,
   phaseOf,
   toggleSelection,
   turnAt,
@@ -689,14 +691,14 @@ export function SessionPage({
             .sort((a, b) => (b.undone_by ?? 0) - (a.undone_by ?? 0))[0];
           if (!target) return setNotice("Rien à rétablir.");
           setView(await api.redo(id, target.id, viewRun));
-          setNotice(`Rétabli : ${target.description}`);
+          setNotice(`Rétabli : ${editLabel(target, edits)}`);
         } else {
           const target = edits
             .filter((e) => !e.reverted)
             .sort((a, b) => b.id - a.id)[0];
           if (!target) return setNotice("Rien à annuler.");
           setView(await api.undo(id, target.id, viewRun));
-          setNotice(`Annulé : ${target.description}`);
+          setNotice(`Annulé : ${editLabel(target, edits)}`);
         }
         setEditError(null);
       } catch (e) {
@@ -799,6 +801,11 @@ export function SessionPage({
       ?.querySelector(`[data-find-key="${key}"]`)
       ?.scrollIntoView({ block: "center" });
   }, []);
+  const replaceLines = useCallback(
+    (changed: { key: string; text: string }[]) =>
+      correct({ kind: "edit_texts", lines: changed.map((c) => ({ turn: Number(c.key), text: c.text })) }),
+    [correct],
+  );
   const replaceLine = useCallback(
     (key: string, text: string) => correct({ kind: "edit_text", turn: Number(key), text }),
     [correct],
@@ -818,7 +825,8 @@ export function SessionPage({
     () => (unfolded ? voicesToName(unfolded) : []),
     [unfolded],
   );
-  const liveEdits = view?.edits.filter((e) => !e.reverted).length ?? 0;
+  // A batch (« Tout remplacer ») counts once, as it is listed and undone.
+  const liveEdits = listedEdits(view?.edits ?? []).filter((e) => !e.reverted).length;
   // Two voices named after the same person (the engine split one person, P3): offered a
   // merge, never done alone.
   const twins: [Speaker, Speaker][] = voices.flatMap((v, i) => {
@@ -1290,6 +1298,7 @@ export function SessionPage({
                       pieces={reading === "transcript" ? lines : undefined}
                       reveal={reading === "transcript" ? revealLine : revealBlock}
                       replace={reading === "transcript" ? replaceLine : undefined}
+                      replaceMany={reading === "transcript" ? replaceLines : undefined}
                       onUndo={(redo) => void history(redo)}
                       onClose={() => setFinding(0)}
                     />

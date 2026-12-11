@@ -849,6 +849,8 @@ export interface EditInfo {
   turn: number | null;
   /** Carried over, and the new version already writes it: nothing to undo (ADR 0097). */
   already: boolean;
+  /** Made with others in one gesture (« Tout remplacer »): undone and redone together. */
+  batch?: string | null;
 }
 
 export interface CorrectedView {
@@ -890,6 +892,8 @@ export type EditRequest =
   | { kind: "merge_speakers"; source: string; target: string }
   | { kind: "reassign_turns"; turns: number[]; target?: string | null }
   | { kind: "edit_text"; turn: number; text: string }
+  /** Several lines at once (« Tout remplacer »): all written or none, one Cmd-Z. */
+  | { kind: "edit_texts"; lines: { turn: number; text: string }[] }
   | { kind: "set_phase"; turn: number; phase_kind?: PhaseKind | null; title?: string | null }
   | { kind: "remove_phase"; turn: number }
   | { kind: "reject_voice_match"; speaker: string; person_id: number };

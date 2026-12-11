@@ -8,7 +8,7 @@ import { Tooltip } from "@astryxdesign/core/Tooltip";
 import { Check, ChevronRight } from "lucide-react";
 import type { CorrectedView, EditInfo, NotCarried, Person, Session } from "../api.ts";
 import { formatClock, formatDateTime } from "../format.ts";
-import type { ReviewModel } from "../transcript.ts";
+import { editLabel, listedEdits, type ReviewModel } from "../transcript.ts";
 
 export function KeyFigures({
   view,
@@ -154,7 +154,7 @@ export function CorrectionsHistory({
   const [error, setError] = useState<string | null>(null);
   const [all, setAll] = useState(false);
   if (edits.length === 0 && toRedo.length === 0) return null;
-  const latest = [...edits].reverse();
+  const latest = listedEdits(edits);
   const listed = all ? latest : latest.slice(0, SHOWN_EDITS);
   const run = (action: () => Promise<void>) => async () => {
     try {
@@ -168,7 +168,7 @@ export function CorrectionsHistory({
     <section>
       <div className="cl-side__line">
         <Heading level={3}>Corrections</Heading>
-        <Text type="supporting">{edits.length}</Text>
+        <Text type="supporting">{latest.length}</Text>
       </div>
       {toRedo.length > 0 && (
         <div className="cl-history__redo">
@@ -191,7 +191,7 @@ export function CorrectionsHistory({
         {listed.map((e) => (
           <li key={e.id} data-reverted={e.reverted || undefined}>
             <span className="cl-history__text">
-              <Text hasStrikethrough={e.reverted}>{e.description}</Text>
+              <Text hasStrikethrough={e.reverted}>{editLabel(e, edits)}</Text>
               <Text type="supporting">{formatDateTime(e.created_at)}</Text>
             </span>
             {e.already && !e.reverted ? (

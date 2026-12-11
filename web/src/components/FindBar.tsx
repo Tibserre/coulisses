@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type RefObject } from "react";
 import { ChevronDown, ChevronUp, Replace, Search, X } from "lucide-react";
-import { findExact, findNear, replaceSpan, type Span } from "../findInPage.ts";
+import { findExact, findNear, replaceEverywhere, replaceSpan, type Span } from "../findInPage.ts";
 
 /** A piece of the page that can be searched: drawn in an element marked
  *  `data-find-key={key}`, whose text is exactly `text`. */
@@ -91,6 +91,7 @@ export function FindBar({
   pieces,
   reveal,
   replace,
+  replaceMany,
   onUndo,
   onClose,
   request,
@@ -104,6 +105,8 @@ export function FindBar({
   /** Writes a line's new text, as a correction; absent where nothing is replaced. Lines
    *  put back (keys starting with « r ») are not corrected: never replaced. */
   replace?: (key: string, text: string) => Promise<void>;
+  /** Writes several lines' new texts as one correction (« Tout remplacer »). */
+  replaceMany?: (lines: Findable[]) => Promise<void>;
   /** ⌘Z (⇧⌘Z) once something was replaced: undoes (redoes) the correction, not the typing. */
   onUndo: (redo: boolean) => void;
   onClose: () => void;
@@ -201,6 +204,20 @@ export function FindBar({
       // The next one takes its place in the list: the same index shows it.
     } catch {
       // Refused: said by the page.
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const changes = useMemo(() => replaceEverywhere(exact, texts, by), [exact, texts, by]);
+  const replaceAllOf = async () => {
+    if (!replaceMany || busy || changes.length === 0) return;
+    setBusy(true);
+    try {
+      await replaceMany(changes);
+      setReplaced(true);
+    } catch {
+      // Refused (nothing written): said by the page.
     } finally {
       setBusy(false);
     }
@@ -309,6 +326,16 @@ export function FindBar({
           <button type="button" className="cl-find__action" disabled={!replaceable || busy} onClick={() => void replaceOne()}>
             Remplacer
           </button>
+          {replaceMany && list === exact && (
+            <button
+              type="button"
+              className="cl-find__action"
+              disabled={changes.length === 0 || busy}
+              onClick={() => void replaceAllOf()}
+            >
+              Tout remplacer
+            </button>
+          )}
         </div>
       )}
     </div>

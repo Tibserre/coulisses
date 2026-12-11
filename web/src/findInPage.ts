@@ -88,3 +88,21 @@ export function replaceSpan(text: string, span: Span, by: string): string {
 export function replaceAll(text: string, spans: Span[], by: string): string {
   return [...spans].sort((a, b) => b.start - a.start).reduce((t, s) => replaceSpan(t, s, by), text);
 }
+
+/** « Tout remplacer »: each line once, all its places replaced; lines put back (keys
+ *  starting with « r », not corrected) and lines the replacement leaves as they were are
+ *  left out. */
+export function replaceEverywhere(
+  found: { key: string; span: Span }[],
+  texts: ReadonlyMap<string, string>,
+  by: string,
+): { key: string; text: string }[] {
+  const byKey = new Map<string, Span[]>();
+  for (const f of found) if (!f.key.startsWith("r")) byKey.set(f.key, [...(byKey.get(f.key) ?? []), f.span]);
+  return [...byKey].flatMap(([key, spans]) => {
+    const text = texts.get(key);
+    if (text === undefined) return [];
+    const changed = replaceAll(text, spans, by);
+    return changed === text ? [] : [{ key, text: changed }];
+  });
+}

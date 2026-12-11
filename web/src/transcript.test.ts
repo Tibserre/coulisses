@@ -4,6 +4,8 @@ import { test } from "node:test";
 import type { CorrectedView, Person, Speaker, Word } from "./api.ts";
 import {
   changesChapters,
+  editLabel,
+  listedEdits,
   redoByLine,
   atPassage,
   putBackVoice,
@@ -735,4 +737,20 @@ test("the voice of a line to put back: none when the service says none, unknown 
   const known = VIEW.speakers[0];
   assert.equal(putBackVoice(speakerOf, item(known.label))?.name, known.name);
   assert.equal(putBackVoice(speakerOf, item("SPEAKER_99"))?.name, "Locuteur inconnu");
+});
+
+test("a batch of corrections is listed and named once", () => {
+  const edit = (id: number, batch: string | null) => ({
+    id, kind: "edit_text", description: `Texte corrigé ${id}`, created_at: "", reverted: false,
+    undone_by: null, redone: false, turn: id, already: false, batch,
+  });
+  const edits = [edit(1, null), edit(2, "b"), edit(3, "b"), edit(4, "b")];
+  assert.deepEqual(listedEdits(edits).map((e) => e.id), [4, 1]);
+  assert.equal(editLabel(edits[3], edits), "Texte corrigé sur 3 répliques");
+  assert.equal(editLabel(edits[0], edits), "Texte corrigé 1");
+  // Its latest line reset alone: the batch stays listed by a line still in force.
+  const halfUndone = [edits[0], edits[1], edits[2], { ...edits[3], reverted: true }];
+  const shown = listedEdits(halfUndone)[0];
+  assert.equal(shown.id, 3);
+  assert.equal(editLabel(shown, halfUndone), "Texte corrigé sur 2 répliques");
 });

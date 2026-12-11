@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { distance, findExact, findNear, replaceAll, replaceSpan } from "./findInPage.ts";
+import { distance, findExact, findNear, replaceAll, replaceEverywhere, replaceSpan } from "./findInPage.ts";
 
 const pieces = (text: string, spans: { start: number; end: number }[]) =>
   spans.map((s) => text.slice(s.start, s.end));
@@ -42,4 +42,14 @@ test("replaceSpan and replaceAll keep the rest of the text", () => {
   const spans = findExact(text, "matilde");
   assert.equal(replaceSpan(text, spans[1], "Mathilde"), "Matilde et Mathilde");
   assert.equal(replaceAll(text, spans, "Mathilde"), "Mathilde et Mathilde");
+});
+
+test("replaceEverywhere writes each line once, leaves out lines put back and unchanged ones", () => {
+  const texts = new Map([
+    ["3", "le quai et le quai"],
+    ["r7", "un quai remis"],
+    ["5", "QUAI"],
+  ]);
+  const found = [...texts].flatMap(([key, text]) => findExact(text, "quai").map((span) => ({ key, span })));
+  assert.deepEqual(replaceEverywhere(found, texts, "QUAI"), [{ key: "3", text: "le QUAI et le QUAI" }]);
 });

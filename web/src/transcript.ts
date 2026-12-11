@@ -5,6 +5,7 @@
  */
 import type {
   CorrectedView,
+  EditInfo,
   Marker,
   NotCarried,
   Person,
@@ -704,4 +705,29 @@ export function redoByLine(notCarried: readonly NotCarried[]): Map<number, NotCa
   for (const c of notCarried)
     if (c.turn != null) lines.set(c.turn, [...(lines.get(c.turn) ?? []), c]);
   return lines;
+}
+
+/** What a correction is called: one of a batch (« Tout remplacer ») says how many lines
+ *  of the batch are in the same state (a line can be undone alone, by its reset). */
+export function editLabel(edit: EditInfo, edits: readonly EditInfo[]): string {
+  if (!edit.batch) return edit.description;
+  const lines = edits.filter((e) => e.batch === edit.batch && e.reverted === edit.reverted).length;
+  return lines > 1 ? `Texte corrigé sur ${lines} répliques` : edit.description;
+}
+
+/** The corrections as listed, latest first: a batch once, in the place of its latest
+ *  member, shown by a member still to undo if one is left (in force, not already written
+ *  by the new version), so that what is still corrected can be undone. */
+export function listedEdits(edits: readonly EditInfo[]): EditInfo[] {
+  const toUndo = (e: EditInfo) => !e.reverted && !e.already;
+  const shownFor = new Map<string, EditInfo>();
+  for (const e of edits)
+    if (e.batch) {
+      const kept = shownFor.get(e.batch);
+      if (!kept || toUndo(e) || !toUndo(kept)) shownFor.set(e.batch, e);
+    }
+  const seen = new Set<string>();
+  return [...edits]
+    .reverse()
+    .flatMap((e) => (!e.batch ? [e] : seen.has(e.batch) ? [] : (seen.add(e.batch), [shownFor.get(e.batch)!])));
 }
