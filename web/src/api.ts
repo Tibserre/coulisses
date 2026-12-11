@@ -637,6 +637,9 @@ export interface SessionDetail {
    *  replaced (listening mix, lossless conversion). Null: no audio, a file missing, or a
    *  reference still being recorded; also for an instant during a conversion. */
   heard_version: string | null;
+  /** Minutes of work per hour of audio, by stage, learned on this Mac (ADR 0096); a
+   *  stage with no history is absent. */
+  pace?: Partial<Record<"transcribe" | "align" | "diarize" | "attribute", number>>;
 }
 
 /** transcribe: the text (transcription, alignment); diarize: the voices; all: both, from

@@ -82,15 +82,31 @@ function ProcessingTime({
   stopProblem?: string | null;
   onStop: () => void;
 }) {
-  const shown = useRef<{ text: number; voices: number; minutes: number | null } | null>(null);
+  const shown = useRef<{
+    text: number;
+    voices: number;
+    minutes: number | null;
+    /** When the minutes shown last changed. */
+    at: number;
+  } | null>(null);
   const discs = processingDiscs(
     detail.stages,
     detail.source?.duration_s ?? null,
     shown.current,
+    detail.pace,
   );
-  const minutes = shownMinutes(shown.current?.minutes ?? null, discs.minutesLeft);
+  const was = shown.current?.minutes ?? null;
+  const minutes = shownMinutes(
+    was,
+    discs.minutesLeft,
+    shown.current ? (Date.now() - shown.current.at) / 1000 : Infinity,
+  );
+  // Said once where the minutes are heading, not at each step of their slide.
+  const target =
+    was === null || discs.minutesLeft === null ? minutes : Math.min(was, discs.minutesLeft);
   useEffect(() => {
-    shown.current = { text: discs.text, voices: discs.voices, minutes };
+    const at = minutes !== shown.current?.minutes ? Date.now() : (shown.current?.at ?? Date.now());
+    shown.current = { text: discs.text, voices: discs.voices, minutes, at };
   });
   const since = useSince(detail.session.processing_started_at);
   const queued = detail.session.job_state === "queued";
@@ -115,8 +131,8 @@ function ProcessingTime({
   const heard = [
     discs.joining
       ? "Il reste quelques secondes."
-      : minutes !== null
-        ? `Il reste environ ${minutes} min.`
+      : target !== null
+        ? `Il reste environ ${target} min.`
         : "",
     `Le texte : ${STEP_SAID[textStep]}. Les voix : ${STEP_SAID[voicesStep]}.`,
     discs.joining ? "Qui a dit quoi : en cours." : "",

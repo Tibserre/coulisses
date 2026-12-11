@@ -45,17 +45,52 @@ export interface Discs {
   /** Under way, even at zero: « démarre » rather than to come. */
   textRunning: boolean;
   voicesRunning: boolean;
-  /** About this many minutes left, from about ten per hour of audio (spec §7.4); null
-   *  when the length of the audio is unknown. */
+  /** About this many minutes left (spec §7.4): the pace learned on this Mac, leaning
+   *  towards what the stage under way shows as it goes; null when the length of the
+   *  audio is unknown. */
   minutesLeft: number | null;
 }
 
+/** Minutes of work per hour of audio with no history on this Mac: about ten in all
+ *  (spec §7.4), the text and the voices side by side, « Qui a dit quoi » a few seconds.
+ *  The split of the text (three quarters transcription) is assumed, not measured. */
+const DEFAULT_PACE: Record<string, number> = {
+  transcribe: 7.5,
+  align: 2.5,
+  diarize: 10,
+  attribute: 0,
+};
+
+/** Minutes this stage has left: what the learned pace says, leaning towards what it shows
+ *  (time since it started, over the share done) as that share grows (ADR 0096). */
+function stageMinutes(
+  stage: StageView | undefined,
+  hours: number,
+  pace: Partial<Record<string, number>>,
+  now: number,
+): number {
+  if (!stage) return 0;
+  const done = share(stage);
+  const learned = hours * (pace[stage.stage] ?? DEFAULT_PACE[stage.stage] ?? 0) * (1 - done);
+  const started = stage.started_at ? Date.parse(stage.started_at) : NaN;
+  const running = !stage.stale && (stage.state === "running" || stage.state === "stalled");
+  if (!running || done <= 0 || !Number.isFinite(started)) return learned;
+  const observed = ((now - started) / 60000 / done) * (1 - done);
+  // The share counts phases as equal parts, not measured times: what it shows weighs
+  // little at first (done²), and wins near the end.
+  const weight = done * done;
+  return weight * observed + (1 - weight) * learned;
+}
+
 /** `before`: the shares shown until now, for this session. A disc never goes back: when
- *  the engine starts a new phase from zero, it waits where it was. */
+ *  the engine starts a new phase from zero, it waits where it was. `pace`: learned on
+ *  this Mac, by stage (absent: about ten minutes per hour). */
 export function processingDiscs(
   stages: StageView[],
   durationS: number | null,
   before: Pick<Discs, "text" | "voices"> | null = null,
+  pace: Partial<Record<string, number>> = {},
+  now: number = Date.now(),
 ): Discs {
   const by = new Map(stages.map((s) => [s.stage, s]));
   const parts = Object.entries(TEXT_WEIGHTS).filter(([name]) => by.has(name));
@@ -69,8 +104,11 @@ export function processingDiscs(
   );
   const voices = Math.max(before?.voices ?? 0, share(by.get("diarize")));
   const hours = (durationS ?? 0) / 3600;
-  // The two run side by side: what is left is what the slower one has left.
-  const left = 1 - Math.min(text, voices);
+  const minutes = (name: string) => stageMinutes(by.get(name), hours, pace, now);
+  // The two run side by side: what is left is what the slower one has left, then the join.
+  const left =
+    Math.max(minutes("transcribe") + minutes("align"), minutes("diarize")) +
+    minutes("attribute");
   const runs = (name: string) => {
     const s = by.get(name);
     return !!s && !s.stale && (s.state === "running" || s.state === "stalled");
@@ -82,13 +120,20 @@ export function processingDiscs(
     stalled: stages.some((s) => s.state === "stalled"),
     textRunning: Object.keys(TEXT_WEIGHTS).some(runs),
     voicesRunning: runs("diarize"),
-    minutesLeft: hours > 0 ? Math.max(1, Math.round(hours * 10 * left)) : null,
+    minutesLeft: hours > 0 ? Math.max(1, Math.round(left)) : null,
   };
 }
 
-/** The minutes shown never go up when the estimate wavers (ADR 0096). */
-export function shownMinutes(was: number | null, now: number | null): number | null {
-  return now === null ? was : was === null ? now : Math.min(was, now);
+/** The minutes shown never go up when the estimate wavers, and come down at most one a
+ *  second when it drops (`seconds`: since the last change shown): it slides there, never
+ *  jumps (ADR 0096). */
+export function shownMinutes(
+  was: number | null,
+  now: number | null,
+  seconds = Infinity,
+): number | null {
+  if (now === null || was === null) return now ?? was;
+  return now >= was ? was : seconds >= 1 ? Math.max(now, was - 1) : was;
 }
 
 /** The line slides instead of filling while it reads 0 %, a stage running: the same rule
