@@ -10,11 +10,15 @@ la publication lit celle de `main`.
 
 ### Nouveautés
 
+- mêle la vitesse apprise et l'avancement observé dans le temps restant (traitement)
+- apprend la vitesse de ce Mac pour estimer le temps restant (traitement)
+- dit l'envoi d'un fichier en tête de son espace (colonne)
 - fait flotter la recherche ⌘F comme sur les planches (seance)
 - remplace partout d'une seule correction, annulée d'un seul ⌘Z (seance)
 - cherche dans la page ouverte avec ⌘F et remplace un endroit (seance)
 - « Tout remplacer » s'annule d'un seul Cmd-Z (corrections)
 - lit les répliques remises à leur place dans lire_transcript (connecteur)
+- fait choisir le « + » d'un espace entre enregistrer et importer (colonne)
 
 ## v0.44.0 — 2026-12-11
 
