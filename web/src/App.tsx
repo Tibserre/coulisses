@@ -36,6 +36,7 @@ import {
   sessionHref,
   startSpace,
   type Route,
+  type Sending,
 } from "./library.ts";
 import { ProgressBar } from "@astryxdesign/core/ProgressBar";
 import { ActionsPage } from "./pages/ActionsPage.tsx";
@@ -188,7 +189,7 @@ function Shell({ route }: { route: Route }) {
     route.page === "session"
       ? sessions?.find((s) => s.id === route.id)
       : undefined;
-  /** A recording started in one gesture (« Nouvelle note », ⌘N, « + » on a space; spec
+  /** A recording started in one gesture (« Nouvelle note », ⌘N, « Lancer un enregistrement » under a space's « + »; spec
    *  §7.11): online or hybrid by default (the microphone and the computer's sound), the
    *  default microphone, nobody checked yet. Where it goes, who was there, the computer's
    *  sound: changed on the recording screen. During a recording, back to it. */
@@ -262,7 +263,7 @@ function Shell({ route }: { route: Route }) {
   /** Import in one gesture, as one records (ADR 0069): the file is sent at once, into the
    *  space selected (an archived one: where the home page would record), and its session
    *  opens; who was there is checked on it afterwards. One file at a time. */
-  const [sending, setSending] = useState<{ name: string; fraction: number } | null>(null);
+  const [sending, setSending] = useState<Sending | null>(null);
   // Each refusal or failure said, none hiding another: dismissed together.
   const [importErrors, setImportErrors] = useState<string[]>([]);
   const sayImport = useCallback(
@@ -277,13 +278,13 @@ function Shell({ route }: { route: Route }) {
         return;
       }
       sendingNow.current = true;
-      setSending({ name: file.name, fraction: 0 });
       const place = importPlace(where, spaces, latestFirst(sessions ?? []), rememberedSpace());
+      setSending({ name: file.name, fraction: 0, spaceId: place.spaceId });
       try {
         const { id } = await api.importRecording(
           file,
           { ...place, personIds: [], unnamed: null, waitForAttendees: true },
-          (fraction) => setSending({ name: file.name, fraction }),
+          (fraction) => setSending({ name: file.name, fraction, spaceId: place.spaceId }),
         );
         void refresh();
         window.location.hash = sessionHref(id);
@@ -460,13 +461,16 @@ function Shell({ route }: { route: Route }) {
               void startNow({ spaceId, projectId })
             }
             onImport={(spaceId, projectId) => askImport({ spaceId, projectId })}
+            sending={sending}
             onNewSpace={() => setNewSpace(true)}
             onChanged={refresh}
             onError={setSideError}
           />
         )}
         <div className="cl-shell__main">
-          {sending && (
+          {/* Said in the column, at the head of its space (planche Plus3Envoi); here only
+              when the column is not shown or the file has no space to go to. */}
+          {sending && (!sidebar || sending.spaceId == null) && (
             <div className="cl-shell__notice">
               <ProgressBar
                 label={`Envoi de « ${sending.name} »`}

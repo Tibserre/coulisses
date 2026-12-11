@@ -5,9 +5,11 @@ import {
   ChevronDown,
   ChevronRight,
   CircleArrowUp,
+  FileUp,
   Folder,
   House,
   ListChecks,
+  Mic,
   Plus,
   Settings,
 } from "lucide-react";
@@ -20,6 +22,7 @@ import {
   shortDay,
   visibleSessions,
   type ProjectNode,
+  type Sending,
   type SpaceNode,
 } from "../library.ts";
 
@@ -48,6 +51,7 @@ export function Sidebar({
   current,
   onNewSession,
   onImport,
+  sending = null,
   onNewSpace,
   onChanged,
   onError,
@@ -63,6 +67,8 @@ export function Sidebar({
   /** What the main pane shows: a session, or a space's settings. */
   current: { sessionId: string | null; spaceId: number | null; page: string };
   onNewSession: (spaceId: number, projectId: number | null) => void;
+  /** A file being sent: said at the head of the space it goes to. */
+  sending?: Sending | null;
   /** « Importer un fichier… »: the Finder's window; the file is sent there at once. */
   onImport: (spaceId: number, projectId: number | null) => void;
   onNewSpace: () => void;
@@ -143,22 +149,30 @@ export function Sidebar({
                 onDrop={(e) => move(e, node.space.id, null)}
                 actions={
                   <>
-                    <IconButton
-                      label={`Nouvelle note dans ${node.space.name}`}
+                    {/* « + » asks which: two testers clicked it to import and it recorded. */}
+                    <MoreMenu
+                      label={`Ajouter dans ${node.space.name}`}
                       icon={<Plus size={14} strokeWidth={1.75} />}
-                      variant="ghost"
                       size="sm"
-                      onClick={() => onNewSession(node.space.id, null)}
+                      alignment="start"
+                      items={[
+                        {
+                          label: "Lancer un enregistrement",
+                          icon: <Mic size={14} strokeWidth={1.75} />,
+                          onClick: () => onNewSession(node.space.id, null),
+                        },
+                        {
+                          label: "Importer un fichier…",
+                          icon: <FileUp size={14} strokeWidth={1.75} />,
+                          onClick: () => onImport(node.space.id, null),
+                        },
+                      ]}
                     />
                     <MoreMenu
                       label={`Options de ${node.space.name}`}
                       size="sm"
                       alignment="end"
                       items={[
-                        {
-                          label: "Importer un fichier…",
-                          onClick: () => onImport(node.space.id, null),
-                        },
                         {
                           label: "Nouveau projet",
                           onClick: () => setCreatingIn(node.space.id),
@@ -183,6 +197,23 @@ export function Sidebar({
                   </>
                 }
               />
+              {sending?.spaceId === node.space.id && (
+                <div
+                  className="cl-tree__row cl-tree__sending"
+                  data-level={1}
+                  role="progressbar"
+                  aria-valuemin={0}
+                  aria-valuemax={100}
+                  aria-valuenow={Math.round(sending.fraction * 100)}
+                  aria-label={`Envoi de « ${sending.name} »`}
+                >
+                  <span className="cl-tree__ring" aria-hidden />
+                  <span className="cl-tree__label">{sending.name.replace(/\.[^.]+$/, "")}</span>
+                  <span className="cl-tree__percent" aria-hidden>
+                    {Math.round(sending.fraction * 100)} %
+                  </span>
+                </div>
+              )}
               {open && (
                 <ul>
                   {creatingIn === node.space.id && (
