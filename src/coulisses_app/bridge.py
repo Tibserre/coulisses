@@ -280,7 +280,8 @@ TOOLS: list[dict[str, Any]] = [
         " « depuis » part d'une réplique (le « ref » d'un passage trouvé par chercher). Pour la"
         " suite, repasser « next » en « depuis » et « view » en « vue » (sans « vue », rien ne"
         " garantit que la suite vient du même transcript) ; « next » vide : il"
-        " n'y a plus rien." + UNTRUSTED,
+        " n'y a plus rien. Une réplique « restored » a été remise par l'utilisateur : elle suit"
+        " celle d'avant elle et n'a pas d'« index »." + UNTRUSTED,
         "inputSchema": {
             "type": "object",
             "properties": {
