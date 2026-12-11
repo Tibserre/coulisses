@@ -21,6 +21,13 @@ Retour de l'utilisateur après essai : l'écran du traitement « est frustrant, 
 - **Une relance** (0066) montre le même écran, au-dessus de la version affichée, qui reste lisible et corrigeable dessous. La phrase dit « la version affichée reste en place, vos corrections seront reportées » à la place de « vous pouvez fermer Coulisses ». La partie gardée est faite d'emblée et dite « gardé » ou « gardées ». « Arrêter le traitement » est sous les étapes, comme au premier traitement. Design n'a pas dessiné ce cas : l'écran du premier traitement est repris tel quel.
 - La direction artistique admet une boucle quand elle porte un état, et ce seul dépassement d'échelle pour dire « fait ».
 
+## Précisé le 2026-12-11
+
+Les 10 minutes par heure d'audio ne valent que pour le Mac où elles ont été mesurées. Accord de l'utilisateur, relayé par Pilotage : le temps restant mêle la vitesse apprise et l'avancement observé.
+- **Vitesse apprise** : le service la donne dans l'état de la séance (`pace`). Pour chaque étape, c'est la médiane des 5 dernières exécutions réussies sur ce Mac, en minutes de calcul par heure d'audio. Elle se lit dans les provenances, sans rien enregistrer de plus (ADR 0095). Les premiers traitements et les relances sont comptés à part. Un essai raté n'est pas compté. Une exécution ne télécharge jamais de modèle, donc aucune n'en est faussée.
+- **Sans historique** : on garde environ 10 minutes par heure d'audio.
+- **Mélange** : l'écran penche vers l'avancement observé de l'étape en cours (temps écoulé depuis son début, part faite) à mesure qu'elle avance. Le temps montré ne remonte toujours pas et ne fait pas de grand saut.
+
 ## Alternatives écartées
 - Garder les disques, avec un anneau qui tourne au début : l'utilisateur veut l'avancement lisible d'un coup d'œil, et le temps qui reste en premier.
 - Une ligne par étape : deux lignes qui avancent ensemble disent moins bien quand ce sera fini que la plus lente seule.
