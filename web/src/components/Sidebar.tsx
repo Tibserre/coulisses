@@ -5,9 +5,11 @@ import {
   ChevronDown,
   ChevronRight,
   CircleArrowUp,
+  FileUp,
   Folder,
   House,
   ListChecks,
+  Mic,
   Plus,
   Settings,
 } from "lucide-react";
@@ -143,22 +145,30 @@ export function Sidebar({
                 onDrop={(e) => move(e, node.space.id, null)}
                 actions={
                   <>
-                    <IconButton
-                      label={`Nouvelle note dans ${node.space.name}`}
+                    {/* « + » asks which: two testers clicked it to import and it recorded. */}
+                    <MoreMenu
+                      label={`Ajouter dans ${node.space.name}`}
                       icon={<Plus size={14} strokeWidth={1.75} />}
-                      variant="ghost"
                       size="sm"
-                      onClick={() => onNewSession(node.space.id, null)}
+                      alignment="start"
+                      items={[
+                        {
+                          label: "Lancer un enregistrement",
+                          icon: <Mic size={14} strokeWidth={1.75} />,
+                          onClick: () => onNewSession(node.space.id, null),
+                        },
+                        {
+                          label: "Importer un fichier…",
+                          icon: <FileUp size={14} strokeWidth={1.75} />,
+                          onClick: () => onImport(node.space.id, null),
+                        },
+                      ]}
                     />
                     <MoreMenu
                       label={`Options de ${node.space.name}`}
                       size="sm"
                       alignment="end"
                       items={[
-                        {
-                          label: "Importer un fichier…",
-                          onClick: () => onImport(node.space.id, null),
-                        },
                         {
                           label: "Nouveau projet",
                           onClick: () => setCreatingIn(node.space.id),

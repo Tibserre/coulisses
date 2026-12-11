@@ -188,7 +188,7 @@ function Shell({ route }: { route: Route }) {
     route.page === "session"
       ? sessions?.find((s) => s.id === route.id)
       : undefined;
-  /** A recording started in one gesture (« Nouvelle note », ⌘N, « + » on a space; spec
+  /** A recording started in one gesture (« Nouvelle note », ⌘N, « Lancer un enregistrement » under a space's « + »; spec
    *  §7.11): online or hybrid by default (the microphone and the computer's sound), the
    *  default microphone, nobody checked yet. Where it goes, who was there, the computer's
    *  sound: changed on the recording screen. During a recording, back to it. */
