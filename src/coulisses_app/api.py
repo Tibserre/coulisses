@@ -179,6 +179,9 @@ class SessionDetail(BaseModel):
     """Changes when the file the page plays is replaced (a listening mix made, a track put
     in an MP4): the player loads it again, its byte ranges being of the former file. None
     without a sound to play, or while it records."""
+    pace: dict[str, float] = {}
+    """Minutes of work per hour of audio, by stage, learned on this Mac from processings of
+    the same sort as the latest (first, or rerun); a stage with no history is absent."""
 
 
 class RerunRequest(BaseModel):
@@ -800,6 +803,12 @@ def create_app(
             mix=mixing.read_facts(data, session_id)
             or (mixing.MixFacts.model_validate(used_mix) if used_mix is not None else None),
             heard_version=waveform.heard_version(data, session_id),
+            pace=processing_times.pace(
+                data,
+                rerun=latest is not None
+                and isinstance(latest.params, jobs.ChainParams)
+                and latest.params.rerun is not None,
+            ),
         )
 
     @app.get("/api/seances/{session_id}/onde")

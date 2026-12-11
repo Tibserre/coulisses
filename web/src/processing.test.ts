@@ -68,10 +68,48 @@ test("a stage without progress counts as not started, and no length says no time
 
 test("what is left is what the slower one has left", () => {
   const d = processingDiscs(
-    [stage("transcribe", "running", [1, 4]), stage("diarize", "succeeded")],
+    [
+      stage("transcribe", "running", [1, 4]),
+      stage("align", "pending"),
+      stage("diarize", "succeeded"),
+    ],
     3600,
   );
-  assert.equal(d.minutesLeft, Math.round(10 * 0.75));
+  // No history: about ten minutes per hour, the transcription three quarters of the text.
+  assert.equal(d.minutesLeft, Math.round(7.5 * 0.75 + 2.5));
+});
+
+const since = (s: StageView, minutes: number, now: number): StageView =>
+  ({ ...s, started_at: new Date(now - minutes * 60000).toISOString() }) as StageView;
+
+test("the pace learned on this Mac comes first, then what the stage shows", () => {
+  const now = Date.parse("2026-12-11T10:00:00Z");
+  const pace = { diarize: 20, attribute: 1 };
+  // Not started: the learned pace alone, for two hours of audio.
+  const before = processingDiscs([stage("diarize", "pending"), stage("attribute", "pending")], 7200, null, pace, now);
+  assert.equal(before.minutesLeft, 2 * 20 + 2 * 1);
+  // Half done in 30 min: it shows 30 more; learned says 20; half and half.
+  const half = processingDiscs(
+    [since(stage("diarize", "running", [1, 2]), 30, now)],
+    7200,
+    null,
+    pace,
+    now,
+  );
+  // What it shows weighs the share squared: a quarter.
+  assert.equal(half.minutesLeft, Math.round(0.25 * 30 + 0.75 * 20));
+  // Stale, or under way with no start known: the learned pace alone, all of it.
+  const stale = { ...since(stage("diarize", "running", [1, 2]), 30, now), stale: true } as StageView;
+  assert.equal(processingDiscs([stale], 7200, null, pace, now).minutesLeft, 40);
+  assert.equal(
+    processingDiscs([stage("diarize", "stalled", [1, 2])], 7200, null, pace, now).minutesLeft,
+    20,
+  );
+});
+
+test("a stage with no history keeps about ten minutes per hour", () => {
+  const d = processingDiscs([stage("diarize", "pending")], 3600, null, { transcribe: 4 });
+  assert.equal(d.minutesLeft, 10);
 });
 
 test("a stage under way never fills its disc: only its end does", () => {
@@ -95,8 +133,6 @@ test("a disc never goes back when the engine counts a new phase from zero", () =
   );
   assert.equal(d.voices, 0.9);
   assert.equal(d.text, (3 * 0.1) / 4);
-  // What is left follows what is shown.
-  assert.equal(d.minutesLeft, Math.round(10 * (1 - d.text)));
 });
 
 test("the text disc goes on from the transcription to the alignment", () => {
@@ -222,10 +258,12 @@ test("a stage under way at zero is running, a stale one is not", () => {
   assert.equal(d.text, 0);
 });
 
-test("the minutes shown never go up, and stay when the length is unknown", () => {
+test("the minutes shown never go up, come down one at a time, stay when unknown", () => {
   assert.equal(shownMinutes(null, 12), 12);
   assert.equal(shownMinutes(7, 9), 7);
   assert.equal(shownMinutes(7, 6), 6);
+  assert.equal(shownMinutes(30, 12, 1), 29);
+  assert.equal(shownMinutes(30, 12, 0.4), 30);
   assert.equal(shownMinutes(7, null), 7);
 });
 

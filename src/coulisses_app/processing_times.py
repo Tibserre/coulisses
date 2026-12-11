@@ -8,6 +8,8 @@ from __future__ import annotations
 
 import logging
 import re
+from pathlib import Path
+from statistics import median
 from typing import Any, cast
 
 from coulisses.api import read_provenance
@@ -133,3 +135,59 @@ def _run(
         "engine_version": prov.coulisses_version,
         "platform": technical(prov.machine.get("platform"), names_only=False),
     }
+
+
+LEARNED_RUNS = 5
+"""The pace of a stage is the median of its latest successful runs on this Mac."""
+_paces: dict[tuple[Path, bool], tuple[tuple[int, int | None], dict[str, float]]] = {}
+
+
+def pace(data: DataDir, *, rerun: bool) -> dict[str, float]:
+    """Minutes of work per hour of audio, by stage, learned from this Mac's latest successful
+    runs of the same sort (a first processing, or a rerun), as their provenance measured
+    them: the median of the latest `LEARNED_RUNS`. A failed run is not counted; a stage never
+    run successfully is absent (the page keeps its usual figure). A run never downloads a
+    model (they are fetched apart, on request), so none is skewed by one."""
+    where = (
+        " FROM run r JOIN job j ON j.id = r.job_id AND j.kind = 'chain'"
+        " JOIN session s ON s.id = r.session_id"
+        " JOIN audio_source a ON a.session_id = s.id AND a.source_id = s.reference_source_id"
+        " WHERE r.producer = 'engine' AND r.status = 'succeeded' AND a.duration_s > 0"
+        " AND (json_extract(j.params, '$.rerun') IS NOT NULL) = ?"
+    )
+    conn = connect(data)
+    try:
+        # shortcut: a new, removed or replaced run is seen, not an audio length changed after
+        # its processing (written once, when the recording ends); key on it if that changes.
+        count, last = conn.execute(f"SELECT COUNT(*), MAX(r.rowid){where}", (rerun,)).fetchone()
+        kept = _paces.get((data.root, rerun))
+        if kept is not None and kept[0] == (count, last):
+            return kept[1]
+        rows = conn.execute(
+            f"SELECT r.id, r.session_id, r.stage, a.duration_s{where}"
+            " ORDER BY r.created_at DESC, r.rowid DESC",
+            (rerun,),
+        ).fetchall()
+    finally:
+        conn.close()
+    found: dict[str, list[float]] = {}
+    unread = False
+    for row in rows:
+        seen = found.setdefault(row["stage"], [])
+        if len(seen) >= LEARNED_RUNS:
+            continue
+        try:
+            prov = read_provenance(data.run_dir(row["session_id"], row["id"]))
+        except (OSError, ValueError) as exc:  # skipped, said: the others still teach
+            log.warning("pace: the provenance of %s is unreadable: %s", row["id"], exc)
+            unread = True
+            continue
+        if prov is None:
+            log.warning("pace: the successful run %s has no provenance", row["id"])
+            unread = True
+        elif prov.duration_s > 0:
+            seen.append(prov.duration_s / 60 / (row["duration_s"] / 3600))
+    learned = {stage: round(median(v), 2) for stage, v in found.items() if v}
+    if not unread:  # read again next time: a file may have been unreadable for a moment
+        _paces[(data.root, rerun)] = ((count, last), learned)
+    return learned
