@@ -876,6 +876,21 @@ export function SessionPage({
 
   return (
     <div className="cl-review" data-audio-gone={audioGone || undefined}>
+      {/* Floats over the page's top right (ADR 0060: one reading at a time, searched). */}
+      {finding > 0 && !guide && (
+        <FindBar
+          key={reading}
+          request={finding}
+          root={reading === "transcript" ? mainRef : summaryRef}
+          pieces={reading === "transcript" ? lines : undefined}
+          placeholder={reading === "transcript" ? "Chercher dans la transcription" : "Chercher dans le résumé"}
+          reveal={reading === "transcript" ? revealLine : revealBlock}
+          replace={reading === "transcript" ? replaceLine : undefined}
+          replaceMany={reading === "transcript" ? replaceLines : undefined}
+          onUndo={(redo) => void history(redo)}
+          onClose={() => setFinding(0)}
+        />
+      )}
       {/* Once the audio is deleted there is nothing to load (spec §7.10). */}
       <audio
         ref={pb.audioRef}
@@ -1290,19 +1305,6 @@ export function SessionPage({
                 {/* Said in both readings: what was refused or not carried over, and what an
                     undo did, never hidden in the one not shown (P8). */}
                 <div className="cl-review__shared">
-                  {finding > 0 && (
-                    <FindBar
-                      key={reading}
-                      request={finding}
-                      root={reading === "transcript" ? mainRef : summaryRef}
-                      pieces={reading === "transcript" ? lines : undefined}
-                      reveal={reading === "transcript" ? revealLine : revealBlock}
-                      replace={reading === "transcript" ? replaceLine : undefined}
-                      replaceMany={reading === "transcript" ? replaceLines : undefined}
-                      onUndo={(redo) => void history(redo)}
-                      onClose={() => setFinding(0)}
-                    />
-                  )}
                   {editError && (
                     <div className="cl-review__notice">
                       <Banner

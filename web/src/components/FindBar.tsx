@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type RefObject } from "react";
-import { ChevronDown, ChevronUp, Replace, Search, X } from "lucide-react";
+import { ChevronLeft, ChevronRight, CornerDownRight, ReplaceAll, Search, X } from "lucide-react";
 import { findExact, findNear, replaceEverywhere, replaceSpan, type Span } from "../findInPage.ts";
 
 /** A piece of the page that can be searched: drawn in an element marked
@@ -57,9 +57,12 @@ function rangeIn(el: HTMLElement, span: Span): Range | null {
   return null;
 }
 
+const NAMES = ["cl-find", "cl-find-near", "cl-find-current"] as const;
+
 /** Paints what was found among the elements drawn now (CSS highlights: the text and its
- *  editing are left as they are). */
-function paint(root: HTMLElement, found: Found[], current: Found | null) {
+ *  editing are left as they are): the exact places pale brick, the near words dotted,
+ *  the one in progress brick. */
+function paint(root: HTMLElement, found: Found[], current: Found | null, near: boolean) {
   if (typeof CSS === "undefined" || !("highlights" in CSS)) return;
   const all: Range[] = [];
   let mine: Range | null = null;
@@ -73,15 +76,14 @@ function paint(root: HTMLElement, found: Found[], current: Found | null) {
       else all.push(range);
     }
   }
-  CSS.highlights.set("cl-find", new Highlight(...all));
+  unpaint();
+  CSS.highlights.set(near ? "cl-find-near" : "cl-find", new Highlight(...all));
   if (mine) CSS.highlights.set("cl-find-current", new Highlight(mine));
-  else CSS.highlights.delete("cl-find-current");
 }
 
 function unpaint() {
   if (typeof CSS === "undefined" || !("highlights" in CSS)) return;
-  CSS.highlights.delete("cl-find");
-  CSS.highlights.delete("cl-find-current");
+  for (const name of NAMES) CSS.highlights.delete(name);
 }
 
 /** ⌘F: the search in the page open (the top bar searches every session). Case and accents
@@ -95,7 +97,10 @@ export function FindBar({
   onUndo,
   onClose,
   request,
+  placeholder,
 }: {
+  /** Says what is searched: « Chercher dans la transcription ». */
+  placeholder: string;
   /** Where the pieces are drawn. */
   root: RefObject<HTMLElement | null>;
   /** What can be searched; absent, the blocks of text drawn under `root`. */
@@ -122,6 +127,8 @@ export function FindBar({
   const [busy, setBusy] = useState(false);
   // Something was replaced since the last typing: ⌘Z goes to the corrections.
   const [replaced, setReplaced] = useState(false);
+  // Just after « Tout remplacer »: how many places, and the lines changed (painted pale).
+  const [done, setDone] = useState<{ count: number; keys: Set<string> } | null>(null);
   // Closed, the cursor goes back where it was (the reading's shortcuts answer again).
   const [opener] = useState(() => document.activeElement as HTMLElement | null);
   const close = () => {
@@ -132,6 +139,7 @@ export function FindBar({
     if (replaced && (e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "z") {
       e.preventDefault();
       onUndo(e.shiftKey);
+      setDone(null);
       return true;
     }
     return false;
@@ -168,26 +176,38 @@ export function FindBar({
   const index = Math.min(at, Math.max(list.length - 1, 0));
   const current = list[index] ?? null;
 
+  // After « Tout remplacer », the words written stay marked, none in progress.
+  const painted = useMemo(
+    () =>
+      done
+        ? items
+            .filter((p) => done.keys.has(p.key))
+            .flatMap((p) => findExact(p.text, by).map((span) => ({ key: p.key, span })))
+        : list,
+    [done, items, by, list],
+  );
+  const shownNear = !done && list === nearby && nearby.length > 0;
+  const lit = done ? null : current;
   // Painted again whenever lines are drawn (the transcript draws only those in view).
   useEffect(() => {
     const el = root.current;
     if (!el) return;
-    paint(el, list, current);
+    paint(el, painted, lit, shownNear);
     let frame = 0;
     const observer = new MutationObserver(() => {
       cancelAnimationFrame(frame);
-      frame = requestAnimationFrame(() => paint(el, list, current));
+      frame = requestAnimationFrame(() => paint(el, painted, lit, shownNear));
     });
     observer.observe(el, { childList: true, subtree: true, characterData: true });
     return () => {
       observer.disconnect();
       cancelAnimationFrame(frame);
     };
-  }, [root, list, current]);
+  }, [root, painted, lit, shownNear]);
   useEffect(() => unpaint, []);
 
   const go = (step: number) => {
-    if (list.length === 0) return;
+    if (list.length === 0 || done) return;
     const next = (index + step + list.length) % list.length;
     setAt(next);
     reveal(list[next].key);
@@ -216,6 +236,7 @@ export function FindBar({
     try {
       await replaceMany(changes);
       setReplaced(true);
+      setDone({ count: exact.filter((f) => !f.key.startsWith("r")).length, keys: new Set(changes.map((c) => c.key)) });
     } catch {
       // Refused (nothing written): said by the page.
     } finally {
@@ -223,34 +244,30 @@ export function FindBar({
     }
   };
 
-  const counted =
-    list.length === 0 ? "Aucun résultat" : `${index + 1} sur ${list.length}${list === nearby ? (list.length > 1 ? " mots proches" : " mot proche") : ""}`;
+  const counted = done
+    ? `${done.count} remplacé${done.count > 1 ? "s" : ""}`
+    : list.length === 0
+      ? "Aucun résultat"
+      : `${index + 1} sur ${list.length}`;
+  const typed = () => {
+    setReplaced(false);
+    setDone(null);
+  };
+  const off = list.length === 0 || done !== null;
 
   return (
-    <div className="cl-find cl-measure" role="search" aria-label="Chercher dans la page">
+    <div className="cl-find" role="search" aria-label="Chercher dans la page">
       <div className="cl-find__row">
-        {replace && (
-          <button
-            type="button"
-            className="cl-iconbtn"
-            aria-label={replacing ? "Fermer le remplacement" : "Remplacer"}
-            title={replacing ? "Fermer le remplacement" : "Remplacer"}
-            aria-expanded={replacing}
-            onClick={() => setReplacing((r) => !r)}
-          >
-            <Replace size={14} strokeWidth={1.75} />
-          </button>
-        )}
-        <label className="cl-search__field cl-find__field">
+        <label className="cl-find__field">
           <Search size={15} strokeWidth={1.75} aria-hidden />
           <input
             ref={field}
-            type="search"
+            type="text"
             value={query}
-            placeholder="Chercher dans la page"
-            aria-label="Chercher dans la page"
+            placeholder={placeholder}
+            aria-label={placeholder}
             onChange={(e) => {
-              setReplaced(false);
+              typed();
               setQuery(e.target.value);
               setAt(0);
               setNear(false);
@@ -266,42 +283,52 @@ export function FindBar({
               }
             }}
           />
-          {query.trim() && (
-            <span className="cl-find__count" aria-live="polite">
-              {counted}
-            </span>
-          )}
         </label>
+        {query.trim() && (
+          <span className="cl-find__count" data-said={done ? true : undefined} role="status">
+            {counted}
+          </span>
+        )}
         {nearby.length > 0 && (
           <button
             type="button"
-            className="cl-find__near"
+            className="cl-find__small"
             aria-pressed={near}
             onClick={() => {
               setNear((n) => !n);
               setAt(0);
+              setDone(null);
             }}
           >
-            {near
-              ? exact.length > 0
-                ? `${exact.length} exact${exact.length > 1 ? "s" : ""}`
-                : "Aucun exact"
-              : `${nearby.length} mot${nearby.length > 1 ? "s" : ""} proche${nearby.length > 1 ? "s" : ""}`}
+            {`${nearby.length} mot${nearby.length > 1 ? "s" : ""} proche${nearby.length > 1 ? "s" : ""}`}
           </button>
         )}
-        <button type="button" className="cl-iconbtn" aria-label="Précédent (⇧ Entrée)" title="Précédent (⇧ Entrée)" disabled={list.length === 0} onClick={() => go(-1)}>
-          <ChevronUp size={14} strokeWidth={1.75} />
+        <button type="button" className="cl-find__square" aria-label="Résultat précédent (⇧ Entrée)" title="Résultat précédent (⇧ Entrée)" disabled={off} onClick={() => go(-1)}>
+          <ChevronLeft size={16} strokeWidth={1.75} />
         </button>
-        <button type="button" className="cl-iconbtn" aria-label="Suivant (Entrée)" title="Suivant (Entrée)" disabled={list.length === 0} onClick={() => go(1)}>
-          <ChevronDown size={14} strokeWidth={1.75} />
+        <button type="button" className="cl-find__square" aria-label="Résultat suivant (Entrée)" title="Résultat suivant (Entrée)" disabled={off} onClick={() => go(1)}>
+          <ChevronRight size={16} strokeWidth={1.75} />
         </button>
-        <button type="button" className="cl-iconbtn" aria-label="Fermer (Échap)" title="Fermer (Échap)" onClick={close}>
-          <X size={14} strokeWidth={1.75} />
+        {replace && (
+          <button
+            type="button"
+            className="cl-find__square"
+            aria-label="Afficher le remplacement"
+            title="Remplacer…"
+            aria-pressed={replacing}
+            onClick={() => setReplacing((r) => !r)}
+          >
+            <ReplaceAll size={16} strokeWidth={1.75} />
+          </button>
+        )}
+        <button type="button" className="cl-find__square" aria-label="Fermer la recherche (Échap)" title="Fermer la recherche (Échap)" onClick={close}>
+          <X size={16} strokeWidth={1.75} />
         </button>
       </div>
       {replace && replacing && (
-        <div className="cl-find__row cl-find__replace">
-          <label className="cl-search__field cl-find__field">
+        <div className="cl-find__row">
+          <label className="cl-find__field">
+            <CornerDownRight size={15} strokeWidth={1.75} aria-hidden />
             <input
               type="text"
               value={by}
@@ -318,23 +345,38 @@ export function FindBar({
                 }
               }}
               onChange={(e) => {
-                setReplaced(false);
+                typed();
                 setBy(e.target.value);
               }}
             />
           </label>
-          <button type="button" className="cl-find__action" disabled={!replaceable || busy} onClick={() => void replaceOne()}>
-            Remplacer
-          </button>
-          {replaceMany && list === exact && (
+          {done ? (
             <button
               type="button"
-              className="cl-find__action"
-              disabled={changes.length === 0 || busy}
-              onClick={() => void replaceAllOf()}
+              className="cl-find__small"
+              onClick={() => {
+                onUndo(false);
+                setDone(null);
+              }}
             >
-              Tout remplacer
+              Annuler <kbd>⌘Z</kbd>
             </button>
+          ) : (
+            <>
+              <button type="button" className="cl-find__small" disabled={!replaceable || busy} onClick={() => void replaceOne()}>
+                Remplacer
+              </button>
+              {replaceMany && list === exact && (
+                <button
+                  type="button"
+                  className="cl-find__small"
+                  disabled={changes.length === 0 || busy}
+                  onClick={() => void replaceAllOf()}
+                >
+                  Tout remplacer
+                </button>
+              )}
+            </>
           )}
         </div>
       )}
