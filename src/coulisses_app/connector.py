@@ -431,11 +431,14 @@ class SessionRead(BaseModel):
 
 
 class TurnItem(BaseModel):
-    index: int
+    index: int | None
+    """The engine's index of the line; None for a line put back (`restored`)."""
     speaker: str | None
     start_s: float | None
     end_s: float | None
     text: str
+    restored: bool = False
+    """Put back by the user (ADR 0097): shown after the line before it, in its chapter."""
 
 
 class PhaseRef(BaseModel):
@@ -779,7 +782,7 @@ def read_session(data: DataDir, session_id: str, *, profile: str) -> SessionRead
             note=seen.m(note.text) if note is not None and note.text.strip() else None,
             transcript=TranscriptFacts(
                 ready=view is not None,
-                turns=len(view.turns) if view else 0,
+                turns=len(view.turns) + len(view.restored) if view else 0,
                 words=view.word_count if view else 0,
             ),
             generations=_generation_refs(conn, seen),
@@ -872,7 +875,18 @@ def read_transcript(
             raise ConnectorError(
                 409, seen.unreadable or "Le transcript de cette séance n'est pas encore prêt."
             )
-        turns = view.turns
+        # Every line with its anchor, the engine's index that `depuis` and `next` name: a
+        # line put back follows the line before it (or opens the session), in its chapter.
+        first = view.turns[0].index if view.turns else 0
+        lines: list[tuple[int, corrections.Turn | corrections.RestoredTurn]] = sorted(
+            [(t.index, t) for t in view.turns]
+            + [(r.after if r.after is not None else first, r) for r in view.restored],
+            key=lambda line: (
+                line[0],
+                isinstance(line[1], corrections.RestoredTurn) and line[1].after is not None,
+                isinstance(line[1], corrections.Turn),
+            ),
+        )
         chosen: PhaseRef | None = None
         if phase is not None:
             if not 1 <= phase <= len(view.phases):
@@ -886,7 +900,7 @@ def read_transcript(
                 )
             p = view.phases[phase - 1]
             chosen = PhaseRef(number=phase, title=seen.m(p.title))
-            turns = [t for t in turns if p.turn <= t.index < p.end_turn]
+            lines = [line for line in lines if p.turn <= line[0] < p.end_turn]
         speakers = {sp.label: sp for sp in view.speakers}
         if speaker is not None:
             wanted = _fold(speaker).strip()
@@ -900,25 +914,31 @@ def read_transcript(
                     422,
                     f"Aucune voix « {speaker} » dans cette séance : lire_seance donne ses voix.",
                 )
-            turns = [t for t in turns if t.speaker in labels]
+            lines = [line for line in lines if line[1].speaker in labels]
         # `depuis` alone starts anywhere (an excerpt found by `chercher`); `vue`, once given,
         # makes sure that what follows is read from the same transcript.
         key = _view_key(conn, seen)
         if view_key is not None and view_key != key:
             raise ConnectorError(409, CHANGED)
-        rest = [t for t in turns if since is None or t.index >= since]
-        part = rest[:count]
+        rest = [line for line in lines if since is None or line[0] >= since]
+        # A part ends between two anchors: never a line put back apart from its line.
+        taken = 0
+        while taken < len(rest) and (taken < count or rest[taken][0] == rest[taken - 1][0]):
+            taken += 1
         items = [
             TurnItem(
-                index=t.index,
+                index=t.index if isinstance(t, corrections.Turn) else None,
                 speaker=_speaker_name(seen, speakers[t.speaker])
                 if t.speaker is not None and t.speaker in speakers
                 else None,
                 start_s=t.start,
                 end_s=t.end,
-                text=seen.m(" ".join(w.text for w in t.words)),
+                text=seen.m(
+                    " ".join(w.text for w in t.words) if isinstance(t, corrections.Turn) else t.text
+                ),
+                restored=isinstance(t, corrections.RestoredTurn),
             )
-            for t in part
+            for _, t in rest[:taken]
         ]
         answer = TranscriptPart(
             session_id=session_id,
@@ -926,8 +946,8 @@ def read_transcript(
             phase=chosen,
             view=key,
             turns=items,
-            total_turns=len(turns),
-            next=rest[count].index if len(rest) > count else None,
+            total_turns=len(lines),
+            next=rest[taken][0] if taken < len(rest) else None,
             provenance=_provenance(data, conn, seen, profile),
         )
         _note(conn, "lire_transcript", [(session_id, seen.names_shared)])

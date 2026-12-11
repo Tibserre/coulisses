@@ -114,7 +114,7 @@ Les séances, de la plus pertinente à la moins pertinente ; `next` : opaque, à
   "provenance": {"engine_version": "1.13.2", "profile": "chaine-retenue", "models": {"…": "…"}, "processed_at": "…", "duration_s": 534.2, "corrections": 12}
 }
 ```
-`speakers` : les voix de la version affichée, nommées ou non (« Locuteur 3 », le mot de l'app ; « Locuteur inconnu » pour les répliques sans voix, qui portent `speaker: null` dans le transcript), avec leur nombre de répliques et leur temps de parole, somme des seules durées mesurées (P2). `phases` : vide si les chapitres ne sont pas faits. `timed_notes` : les annotations, `at_s` mesuré (P2) ; `note` : la note d'après séance, ou `null`. `provenance` : `null` si la séance n'est pas traitée.
+`speakers` : les voix de la version affichée, nommées ou non (« Locuteur 3 », le mot de l'app ; « Locuteur inconnu » pour les répliques sans voix, qui portent `speaker: null` dans le transcript), avec leur nombre de répliques et leur temps de parole, somme des seules durées mesurées (P2). `phases` : vide si les chapitres ne sont pas faits. `timed_notes` : les annotations, `at_s` mesuré (P2) ; `note` : la note d'après séance, ou `null`. `transcript.turns` : les répliques du moteur et les répliques remises (ADR 0097) ; `transcript.words` et `speakers` ne comptent que les répliques du moteur. `provenance` : `null` si la séance n'est pas traitée.
 
 ### `GET /api/connecteur/seances/{id}/transcript` — outil `lire_transcript`
 Le transcript corrigé (version affichée, corrections appliquées), par morceaux. Paramètres :
@@ -129,7 +129,8 @@ Le transcript corrigé (version affichée, corrections appliquées), par morceau
   "phase": null,
   "view": "r-20261012-a9f3.e12.p7",
   "turns": [
-    {"index": 0, "speaker": "Personne A", "start_s": 1.2, "end_s": 6.8, "text": "Bon, on commence ?"}
+    {"index": 0, "speaker": "Personne A", "start_s": 1.2, "end_s": 6.8, "text": "Bon, on commence ?", "restored": false},
+    {"index": null, "speaker": "Personne B", "start_s": 7.0, "end_s": 9.1, "text": "Attends, je reprends.", "restored": true}
   ],
   "total_turns": 734,
   "next": 200,
@@ -137,6 +138,8 @@ Le transcript corrigé (version affichée, corrections appliquées), par morceau
 }
 ```
 `next` : l'indice à passer en `depuis` (avec `vue`, et les mêmes `chapitre` et `voix`) pour la suite ; `null` s'il n'y a plus rien, dans la séance, le chapitre ou les répliques demandés. Un morceau s'arrête entre deux répliques et ne dépasse jamais `nombre` : un long chapitre se lit en plusieurs. `view` désigne ce qui est lu (version affichée, corrections, chapitres) : si `vue` est donnée et ne correspond plus, 409 (« reprenez au début »), jamais une réplique sautée ou lue deux fois en silence. `phase` : le chapitre lu (`number`, `title`), ou `null`. `start_s` et `end_s` sont mesurés ou `null` (P2). `speaker` : `null` pour une réplique sans voix. Chapitre inconnu : 422.
+
+**Répliques remises** (ADR 0097) : une réplique que l'utilisateur a remise (« Remettre cette réplique ? ») est lue avec `restored: true` et `index: null` (elle n'a pas d'indice du moteur). Elle suit la réplique d'avant elle (celle d'indice `after` dans la vue), ou ouvre la séance si elle vient avant la première ; elle appartient au chapitre de cette réplique, se filtre par `voix` comme les autres et se masque de même. Pour `depuis` et `next`, elle porte l'indice de la réplique qu'elle suit (la première de la séance, si elle l'ouvre) : un morceau ne sépare jamais une réplique des répliques remises qui lui sont rattachées, quitte à dépasser `nombre` pour les garder ensemble. `total_turns` les compte. `chercher` la trouve comme une réplique (`kind: turn`), avec pour `ref` l'indice de la réplique qu'elle suit (0 si elle ouvre la séance) : lire depuis ce `ref` la rend.
 
 ### `GET /api/connecteur/seances/{id}/resumes/{resume}` — outil `lire_resume`
 La version affichée d'un résumé (en Markdown, masqué si besoin), avec sa provenance.

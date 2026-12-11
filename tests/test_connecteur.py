@@ -361,6 +361,83 @@ def test_a_long_transcript_is_read_in_parts_and_by_chapter(
     assert set(provenance["models"]) <= {"transcribe", "align", "diarize", "attribute"}
 
 
+def _with_lines_put_back(
+    view: corrections.CorrectedView | None,
+) -> corrections.CorrectedView | None:
+    """Five lines in two chapters, and lines put back (ADR 0097): one opening the session,
+    two after line 2, one at the very end."""
+    longer = _longer(view)
+    if longer is None:
+        return None
+
+    def back(edit_id: int, after: int | None, speaker: str | None, text: str) -> Any:
+        return corrections.RestoredTurn(
+            edit_id=edit_id, after=after, start=None, end=None, speaker=speaker, text=text
+        )
+
+    restored = [
+        back(90, None, "S1", "Avant tout, Marie"),
+        back(91, 2, "S1", "Jean revient"),
+        back(92, 2, None, "encore"),
+        back(93, 4, None, "Fin avec Zorglub"),
+    ]
+    return longer.model_copy(update={"restored": restored})
+
+
+def test_the_lines_put_back_are_read_in_place_by_chapter_voice_and_part(
+    data: DataDir, recording: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client, session_id, space_id = _prepared(data, recording)
+    _open(client, space_id)
+    real = corrections.build_view
+    monkeypatch.setattr(
+        corrections, "build_view", lambda *a, **k: _with_lines_put_back(real(*a, **k))
+    )
+    path = f"/api/connecteur/seances/{session_id}/transcript"
+    read: list[tuple[int | None, bool]] = []
+    texts: list[str] = []
+    part = client.get(path, params={"nombre": 2}).json()
+    parts = 1
+    while True:
+        read += [(t["index"], t["restored"]) for t in part["turns"]]
+        texts += [t["text"] for t in part["turns"] if t["restored"]]
+        if part["next"] is None:
+            break
+        part = client.get(
+            path, params={"nombre": 2, "depuis": part["next"], "vue": part["view"]}
+        ).json()
+        parts += 1
+    # In place, nothing skipped, nothing twice; a line put back never parted from its line.
+    assert read == [
+        (None, True), (0, False), (1, False), (2, False), (None, True), (None, True),
+        (3, False), (4, False), (None, True),
+    ]  # fmt: skip
+    assert parts == 3
+    assert texts == [
+        "Avant tout, Personne A",
+        "Personne B revient",
+        "encore",
+        "Fin avec Personne C",
+    ]
+    first = client.get(path, params={"chapitre": 1}).json()
+    assert [t["index"] for t in first["turns"]] == [None, 0, 1, 2, None, None]
+    assert first["total_turns"] == 6
+    second = client.get(path, params={"chapitre": 2}).json()
+    assert [t["text"] for t in second["turns"]][-1] == "Fin avec Personne C"
+    voice = client.get(path, params={"voix": "Personne A"}).json()
+    assert [t["text"] for t in voice["turns"] if t["restored"]] == [
+        "Avant tout, Personne A",
+        "Personne B revient",
+    ]
+    assert client.get(f"/api/connecteur/seances/{session_id}").json()["transcript"]["turns"] == 9
+    # Found by the search, it opens on the line it follows.
+    found = client.get("/api/connecteur/recherche", params={"q": "revient"}).json()
+    [hit] = found["sessions"][0]["hits"]
+    assert hit["kind"] == "turn" and "Personne B «revient»" in hit["excerpt"]
+    opened = client.get(path, params={"depuis": hit["ref"], "nombre": 1}).json()
+    assert [t["text"] for t in opened["turns"]][1] == "Personne B revient"
+
+
 def test_the_letters_changing_during_a_reading_are_said(data: DataDir, recording: Path) -> None:
     client, session_id, space_id = _prepared(data, recording)
     _open(client, space_id)
