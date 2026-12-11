@@ -465,8 +465,8 @@ def carry(
     if not in_force:
         return []
     rows = conn.execute(
-        "SELECT id, payload, created_at FROM edit WHERE session_id = ? AND run_id = ? AND kind != ?"
-        " ORDER BY id",
+        "SELECT id, payload, created_at, batch FROM edit WHERE session_id = ? AND run_id = ?"
+        " AND kind != ? ORDER BY id",
         (session_id, source_run, EditKind.REVERT.value),
     ).fetchall()
     edits = [
@@ -485,13 +485,15 @@ def carry(
         descriptions={e.id: e.description for e in view.edits},
     )
     made_at = {row["id"]: row["created_at"] for row in rows}
+    batch_of = {row["id"]: row["batch"] for row in rows}
     now = now_iso()
     for result in results:
         copy_id: int | None = None
         if result.copy_request is not None:
             cursor = conn.execute(
                 "INSERT INTO edit (session_id, run_id, kind, payload, person_id,"
-                " anchor_start_s, anchor_end_s, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                " anchor_start_s, anchor_end_s, batch, created_at)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (
                     session_id,
                     target_run,
@@ -500,6 +502,7 @@ def carry(
                     result.person_id,
                     result.anchor[0],
                     result.anchor[1],
+                    batch_of[result.edit_id],  # still undone together on the new version
                     made_at[result.edit_id],  # when the user made it, not when it was carried
                 ),
             )

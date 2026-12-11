@@ -16,6 +16,7 @@ import difflib
 import json
 import re
 import sqlite3
+import uuid
 from enum import StrEnum
 from typing import Annotated, Literal
 
@@ -85,6 +86,19 @@ class EditText(BaseModel):
     text: str
 
 
+class LineText(BaseModel):
+    turn: int
+    text: str
+
+
+class EditTexts(BaseModel):
+    """Several lines corrected at once (« Tout remplacer »): written as one `edit_text` per
+    line, sharing a batch, so that they are undone and redone together. Never stored."""
+
+    kind: Literal["edit_texts"] = "edit_texts"
+    lines: list[LineText] = Field(min_length=1)
+
+
 class SetPhase(BaseModel):
     """A chapter starts at this line: created if none does, otherwise its kind or title
     changed (what is left empty stays as it was; a new one takes the kind of the chapter it
@@ -135,8 +149,10 @@ AnyRequest = (
     | RejectVoiceMatch
     | RestoreTurn
 )
-Request = Annotated[AnyRequest, Field(discriminator="kind")]
-_REQUEST: TypeAdapter[AnyRequest] = TypeAdapter(Request)
+_REQUEST: TypeAdapter[AnyRequest] = TypeAdapter(Annotated[AnyRequest, Field(discriminator="kind")])
+Request = Annotated[AnyRequest | EditTexts, Field(discriminator="kind")]
+"""What the page may ask: a stored correction, or several lines at once."""
+_ASKED: TypeAdapter[AnyRequest | EditTexts] = TypeAdapter(Request)
 
 
 def parse_request(payload: str) -> AnyRequest:
@@ -215,6 +231,9 @@ class EditInfo(BaseModel):
     """Undone, then applied again by a later copy that is still in force."""
     turn: int | None = None
     """For a text correction: the line it corrects."""
+    batch: str | None = None
+    """Made together with the others of the same batch (« Tout remplacer »): undone and
+    redone with them."""
     already: bool = False
     """A text correction the new version already said when it was carried over (ADR 0097):
     nothing to undo, its line offers no « back to the original text »."""
@@ -413,6 +432,7 @@ class JournalEntry(BaseModel):
     payload: str
     reverts: int | None
     created_at: str
+    batch: str | None = None
 
 
 def journal_of(conn: sqlite3.Connection, session_id: str) -> list[JournalEntry]:
@@ -424,6 +444,7 @@ def journal_of(conn: sqlite3.Connection, session_id: str) -> list[JournalEntry]:
             payload=r["payload"],
             reverts=r["reverts_edit_id"],
             created_at=r["created_at"],
+            batch=r["batch"],
         )
         for r in conn.execute("SELECT * FROM edit WHERE session_id = ? ORDER BY id", (session_id,))
     ]
@@ -693,6 +714,7 @@ def _replay(
                 reverted=not live,
                 undone_by=undone_by.get(entry.id),
                 turn=request.turn if isinstance(request, EditText) else None,
+                batch=entry.batch,
                 already=entry.id in already,
             )
         )
@@ -1046,7 +1068,7 @@ def add(
     """Check a correction against the current corrected view, then record it. `version`:
     the « who said what » run the page showed when the user made it. `puts_back`: the
     correction not carried over that it takes back (« oui », ADR 0097), answered with it."""
-    request = _REQUEST.validate_python(raw)
+    request = _ASKED.validate_python(raw)
     view = build_view(data, session_id, recognise=False)
     conn = connect(data)
     try:
@@ -1138,18 +1160,16 @@ def add(
                     raise CorrectionError("Cette voix n'existe pas dans le transcript.")
                 anchor = (request.start, request.end)
             case EditText():
-                if request.turn < 0 or request.turn >= len(view.turns):
-                    raise CorrectionError("Réplique introuvable.")
-                request.text = " ".join(request.text.split())
-                if not request.text:
+                request.text, anchor = _checked_text(view, request.turn, request.text)
+            case EditTexts():
+                if puts_back is not None:
                     raise CorrectionError(
-                        "Le texte d'une réplique ne peut pas être vide : donnez-la plutôt à "
-                        "une autre voix."
+                        "Une réplique ne se remet que depuis une correction à reprendre."
                     )
-                turn = view.turns[request.turn]
-                if request.text == " ".join(w.text for w in turn.words):
-                    raise CorrectionError("Le texte n'a pas changé.")
-                anchor = (turn.start, turn.end)
+                if len({line.turn for line in request.lines}) < len(request.lines):
+                    raise CorrectionError("Une même réplique est corrigée deux fois.")
+                for line in request.lines:
+                    line.text, _ = _checked_text(view, line.turn, line.text)
             case SetPhase():
                 if request.turn < 0 or request.turn >= len(view.turns):
                     raise CorrectionError("Réplique introuvable.")
@@ -1183,31 +1203,68 @@ def add(
             _guard(conn, session_id, view.run_id, version)
             if puts_back is not None:
                 _unanswered(conn, puts_back, view.run_id)
-            cursor = conn.execute(
-                "INSERT INTO edit (session_id, run_id, kind, payload, person_id,"
-                " anchor_start_s, anchor_end_s, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-                (
-                    session_id,
-                    view.run_id,
-                    request.kind,
-                    request.model_dump_json(),
-                    person_id,
-                    anchor[0],
-                    anchor[1],
-                    now_iso(),
-                ),
-            )
-            if puts_back is not None:
-                conn.execute(
-                    "UPDATE edit_carryover SET settled = 'put_back', settled_at = ?,"
-                    " carried_edit_id = ? WHERE edit_id = ? AND target_run_id = ?",
-                    (now_iso(), cursor.lastrowid, puts_back, view.run_id),
+            if isinstance(request, EditTexts):
+                batch = uuid.uuid4().hex
+                for line in request.lines:
+                    turn = view.turns[line.turn]
+                    conn.execute(
+                        "INSERT INTO edit (session_id, run_id, kind, payload, anchor_start_s,"
+                        " anchor_end_s, batch, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                        (
+                            session_id,
+                            view.run_id,
+                            EditKind.EDIT_TEXT.value,
+                            EditText(turn=line.turn, text=line.text).model_dump_json(),
+                            turn.start,
+                            turn.end,
+                            batch,
+                            now_iso(),
+                        ),
+                    )
+            else:
+                cursor = conn.execute(
+                    "INSERT INTO edit (session_id, run_id, kind, payload, person_id,"
+                    " anchor_start_s, anchor_end_s, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                    (
+                        session_id,
+                        view.run_id,
+                        request.kind,
+                        request.model_dump_json(),
+                        person_id,
+                        anchor[0],
+                        anchor[1],
+                        now_iso(),
+                    ),
                 )
+                if puts_back is not None:
+                    conn.execute(
+                        "UPDATE edit_carryover SET settled = 'put_back', settled_at = ?,"
+                        " carried_edit_id = ? WHERE edit_id = ? AND target_run_id = ?",
+                        (now_iso(), cursor.lastrowid, puts_back, view.run_id),
+                    )
     finally:
         conn.close()
     result = build_view(data, session_id)
     assert result is not None
     return result
+
+
+def _checked_text(
+    view: CorrectedView, index: int, text: str
+) -> tuple[str, tuple[float | None, float | None]]:
+    """A line's new text, its spaces tidied, and the line's time; refused if it says
+    nothing new."""
+    if index < 0 or index >= len(view.turns):
+        raise CorrectionError("Réplique introuvable.")
+    text = " ".join(text.split())
+    if not text:
+        raise CorrectionError(
+            "Le texte d'une réplique ne peut pas être vide : donnez-la plutôt à une autre voix."
+        )
+    turn = view.turns[index]
+    if text == " ".join(w.text for w in turn.words):
+        raise CorrectionError("Le texte n'a pas changé.")
+    return text, (turn.start, turn.end)
 
 
 def _unanswered(conn: sqlite3.Connection, edit_id: int, run_id: str) -> None:
@@ -1358,10 +1415,24 @@ def undo(
         with conn:
             conn.execute("BEGIN IMMEDIATE")
             _guard(conn, session_id, row["run_id"], version)
-            conn.execute(
+            # Made together (« Tout remplacer »): undone together, each by an entry of its own.
+            ids = (
+                [
+                    r["id"]
+                    for r in conn.execute(
+                        "SELECT id FROM edit e WHERE run_id = ? AND batch = ? AND NOT EXISTS"
+                        " (SELECT 1 FROM edit r WHERE r.reverts_edit_id = e.id) ORDER BY id DESC",
+                        (row["run_id"], row["batch"]),
+                    )
+                ]
+                if row["batch"]
+                else [edit_id]
+            )
+            at = now_iso()  # one time for one Cmd-Z: redo finds what it undid by it
+            conn.executemany(
                 "INSERT INTO edit (session_id, run_id, kind, payload, reverts_edit_id,"
                 " created_at) VALUES (?, ?, ?, '{}', ?, ?)",
-                (session_id, row["run_id"], EditKind.REVERT.value, edit_id, now_iso()),
+                [(session_id, row["run_id"], EditKind.REVERT.value, i, at) for i in ids],
             )
     finally:
         conn.close()
@@ -1419,11 +1490,38 @@ def redo(
             " (SELECT 1 FROM edit r WHERE r.reverts_edit_id = e.id)",
             (session_id, row["run_id"], edit_id, row["kind"], row["payload"]),
         ).fetchone()
+        payloads = {
+            r["id"]: r["payload"]
+            for r in conn.execute(
+                # Undone by the same Cmd-Z: not a line put back to its original text since.
+                "SELECT e.id, e.payload FROM edit e JOIN edit r ON r.reverts_edit_id = e.id"
+                " WHERE e.run_id = ? AND e.batch = ? AND r.created_at ="
+                " (SELECT created_at FROM edit WHERE reverts_edit_id = ?)",
+                (row["run_id"], row["batch"], edit_id),
+            )
+        }
     finally:
         conn.close()
     if not undone:
         raise CorrectionError("Cette correction n'est pas annulée.")
     if redone:
         raise CorrectionError("Cette correction est déjà rétablie.")
+    if row["batch"]:
+        # Made together (« Tout remplacer »): what of it is still undone comes back together.
+        view = build_view(data, session_id, run_id=row["run_id"], recognise=False)
+        assert view is not None
+        back = {e.id for e in view.edits if e.id in payloads and not e.redone}
+        said = [" ".join(w.text for w in t.words) for t in view.turns]
+        lines = [
+            line
+            for i in sorted(back)
+            # A line the version already says (carried over as such) has nothing to redo.
+            if said[(line := LineText.model_validate_json(payloads[i])).turn] != line.text
+        ]
+        if not lines:
+            raise CorrectionError("Cette correction est déjà rétablie.")
+        return add(
+            data, session_id, EditTexts(lines=lines).model_dump(), version=version or row["run_id"]
+        )
     # Its line numbers are those of its own version: replayed on that version only.
     return add(data, session_id, json.loads(row["payload"]), version=version or row["run_id"])

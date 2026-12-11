@@ -34,6 +34,7 @@ import {
   type Speaker,
   type StageView,
 } from "../api.ts";
+import { FindBar } from "../components/FindBar.tsx";
 import { PhaseStrip } from "../components/PhaseStrip.tsx";
 import { PlayerBar } from "../components/PlayerBar.tsx";
 import { ReviewSkeleton } from "../components/ReviewSkeleton.tsx";
@@ -100,6 +101,8 @@ import {
   voiceTurns,
   voicesToName,
   liveEditsKey,
+  editLabel,
+  listedEdits,
   phaseOf,
   toggleSelection,
   turnAt,
@@ -688,14 +691,14 @@ export function SessionPage({
             .sort((a, b) => (b.undone_by ?? 0) - (a.undone_by ?? 0))[0];
           if (!target) return setNotice("Rien à rétablir.");
           setView(await api.redo(id, target.id, viewRun));
-          setNotice(`Rétabli : ${target.description}`);
+          setNotice(`Rétabli : ${editLabel(target, edits)}`);
         } else {
           const target = edits
             .filter((e) => !e.reverted)
             .sort((a, b) => b.id - a.id)[0];
           if (!target) return setNotice("Rien à annuler.");
           setView(await api.undo(id, target.id, viewRun));
-          setNotice(`Annulé : ${target.description}`);
+          setNotice(`Annulé : ${editLabel(target, edits)}`);
         }
         setEditError(null);
       } catch (e) {
@@ -750,6 +753,64 @@ export function SessionPage({
     return () => window.removeEventListener("keydown", onKey);
   }, [currentRow, history, correct, focus, reading, guide]);
 
+  // ⌘F searches the reading open (the top bar searches every session); the transcript's
+  // lines are searched whole, even those not drawn, and replaced by correcting their text.
+  const [finding, setFinding] = useState(0);
+  const [revealed, setRevealed] = useState<{ key: string } | null>(null);
+  const mainRef = useRef<HTMLDivElement>(null);
+  const summaryRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && !e.shiftKey && e.key.toLowerCase() === "f" && !guide) {
+        e.preventDefault();
+        setFinding((n) => n + 1);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [guide]);
+  // The lines, and those put back (ADR 0097): searched, never replaced (not corrected).
+  const lines = useMemo(
+    () => [
+      ...(read?.turns ?? []).map((t) => ({ key: String(t.index), text: t.words.map((w) => w.text).join(" ") })),
+      ...(read?.restored ?? []).map((r) => ({ key: `r${r.edit_id}`, text: r.text })),
+    ],
+    [read],
+  );
+  const revealLine = useCallback(
+    (key: string) => {
+      const restored = key.startsWith("r") ? read?.restored?.find((r) => `r${r.edit_id}` === key) : undefined;
+      const turn = restored ? restored.after : Number(key);
+      const chapter = read && turn != null ? phaseOf(read.phases, turn) : null;
+      if (chapter)
+        setFolded((before) => {
+          if (!before.has(chapter.turn)) return before;
+          const next = new Set(before);
+          next.delete(chapter.turn);
+          return next;
+        });
+      // Shown with one voice only: back to all, so that the line found is there.
+      const speaker = restored ? restored.speaker : read?.turns.find((t) => t.index === turn)?.speaker;
+      if (focus && speaker !== focus) setFocus(null);
+      setRevealed({ key });
+    },
+    [read, focus],
+  );
+  const revealBlock = useCallback((key: string) => {
+    summaryRef.current
+      ?.querySelector(`[data-find-key="${key}"]`)
+      ?.scrollIntoView({ block: "center" });
+  }, []);
+  const replaceLines = useCallback(
+    (changed: { key: string; text: string }[]) =>
+      correct({ kind: "edit_texts", lines: changed.map((c) => ({ turn: Number(c.key), text: c.text })) }),
+    [correct],
+  );
+  const replaceLine = useCallback(
+    (key: string, text: string) => correct({ kind: "edit_text", turn: Number(key), text }),
+    [correct],
+  );
+
   const session = detail?.session;
   const title = session
     ? (session.title ??
@@ -764,7 +825,8 @@ export function SessionPage({
     () => (unfolded ? voicesToName(unfolded) : []),
     [unfolded],
   );
-  const liveEdits = view?.edits.filter((e) => !e.reverted).length ?? 0;
+  // A batch (« Tout remplacer ») counts once, as it is listed and undone.
+  const liveEdits = listedEdits(view?.edits ?? []).filter((e) => !e.reverted).length;
   // Two voices named after the same person (the engine split one person, P3): offered a
   // merge, never done alone.
   const twins: [Speaker, Speaker][] = voices.flatMap((v, i) => {
@@ -814,6 +876,21 @@ export function SessionPage({
 
   return (
     <div className="cl-review" data-audio-gone={audioGone || undefined}>
+      {/* Floats over the page's top right (ADR 0060: one reading at a time, searched). */}
+      {finding > 0 && !guide && (
+        <FindBar
+          key={reading}
+          request={finding}
+          root={reading === "transcript" ? mainRef : summaryRef}
+          pieces={reading === "transcript" ? lines : undefined}
+          placeholder={reading === "transcript" ? "Chercher dans la transcription" : "Chercher dans le résumé"}
+          reveal={reading === "transcript" ? revealLine : revealBlock}
+          replace={reading === "transcript" ? replaceLine : undefined}
+          replaceMany={reading === "transcript" ? replaceLines : undefined}
+          onUndo={(redo) => void history(redo)}
+          onClose={() => setFinding(0)}
+        />
+      )}
       {/* Once the audio is deleted there is nothing to load (spec §7.10). */}
       <audio
         ref={pb.audioRef}
@@ -1246,6 +1323,7 @@ export function SessionPage({
                   />
                 </div>
                 <div
+                  ref={mainRef}
                   className="cl-review__main"
                   hidden={reading !== "transcript"}
                 >
@@ -1264,6 +1342,7 @@ export function SessionPage({
                     pb={pb}
                     current={current}
                     editing={editing}
+                    reveal={revealed}
                   />
                   {selected.size > 0 && !guide && (
                     <div
@@ -1314,6 +1393,7 @@ export function SessionPage({
                 </div>
                 {summaryDrawn && (
                   <div
+                    ref={summaryRef}
                     className="cl-review__summary"
                     hidden={reading !== "summary"}
                   >

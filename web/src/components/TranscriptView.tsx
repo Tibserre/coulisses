@@ -351,6 +351,7 @@ function EditableText({
     <p
       key={`${version}:${text}`}
       ref={ref}
+      data-find-key={turn.index}
       className="cl-words"
       contentEditable="plaintext-only"
       suppressContentEditableWarning
@@ -764,7 +765,7 @@ function RestoredLine({
             {speaker.name}
           </span>
         </div>
-        <p className="cl-words">{restored.text}</p>
+        <p className="cl-words" data-find-key={row.key}>{restored.text}</p>
       </div>
     </div>
   );
@@ -1008,11 +1009,15 @@ export function TranscriptView({
   pb,
   current,
   editing,
+  reveal,
 }: {
   model: ReviewModel;
   pb: Playback;
   current: { row: TurnRow; word: number } | null;
   editing: Editing;
+  /** A line to bring to the centre (⌘F), by its search key (a line's index in the run, or
+   *  a restored line's row key); a new object each time. */
+  reveal?: { key: string } | null;
 }) {
   const scroller = useRef<HTMLDivElement>(null);
   const virtualizer = useVirtualizer({
@@ -1034,6 +1039,19 @@ export function TranscriptView({
       virtualizer.scrollToIndex(currentIndex, { align: "center" });
     }
   }, [pb.moves, currentIndex, virtualizer]);
+
+  // A line found (⌘F) comes to the centre, once, without moving the player: waited for
+  // while its chapter unfolds, never again when the lines change after.
+  const served = useRef<{ key: string } | null>(null);
+  useEffect(() => {
+    if (!reveal || served.current === reveal) return;
+    const index = model.rows.findIndex(
+      (r) => (r.kind === "turn" && String(r.turn.index) === reveal.key) || (r.kind === "restored" && r.key === reveal.key),
+    );
+    if (index < 0) return;
+    served.current = reveal;
+    virtualizer.scrollToIndex(index, { align: "center" });
+  }, [reveal, model.rows, virtualizer]);
 
   // While playing, follow the sound only when the line leaves the screen, and never while
   // a line is being typed into. Never on first display.
