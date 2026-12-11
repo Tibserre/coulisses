@@ -10,6 +10,10 @@ la publication lit celle de `main`.
 
 ### Nouveautés
 
+- fait flotter la recherche ⌘F comme sur les planches (seance)
+- remplace partout d'une seule correction, annulée d'un seul ⌘Z (seance)
+- cherche dans la page ouverte avec ⌘F et remplace un endroit (seance)
+- « Tout remplacer » s'annule d'un seul Cmd-Z (corrections)
 - lit les répliques remises à leur place dans lire_transcript (connecteur)
 
 ## v0.44.0 — 2026-12-11
