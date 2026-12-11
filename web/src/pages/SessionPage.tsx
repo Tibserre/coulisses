@@ -34,6 +34,7 @@ import {
   type Speaker,
   type StageView,
 } from "../api.ts";
+import { FindBar } from "../components/FindBar.tsx";
 import { PhaseStrip } from "../components/PhaseStrip.tsx";
 import { PlayerBar } from "../components/PlayerBar.tsx";
 import { ReviewSkeleton } from "../components/ReviewSkeleton.tsx";
@@ -750,6 +751,59 @@ export function SessionPage({
     return () => window.removeEventListener("keydown", onKey);
   }, [currentRow, history, correct, focus, reading, guide]);
 
+  // ⌘F searches the reading open (the top bar searches every session); the transcript's
+  // lines are searched whole, even those not drawn, and replaced by correcting their text.
+  const [finding, setFinding] = useState(0);
+  const [revealed, setRevealed] = useState<{ key: string } | null>(null);
+  const mainRef = useRef<HTMLDivElement>(null);
+  const summaryRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && !e.shiftKey && e.key.toLowerCase() === "f" && !guide) {
+        e.preventDefault();
+        setFinding((n) => n + 1);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [guide]);
+  // The lines, and those put back (ADR 0097): searched, never replaced (not corrected).
+  const lines = useMemo(
+    () => [
+      ...(read?.turns ?? []).map((t) => ({ key: String(t.index), text: t.words.map((w) => w.text).join(" ") })),
+      ...(read?.restored ?? []).map((r) => ({ key: `r${r.edit_id}`, text: r.text })),
+    ],
+    [read],
+  );
+  const revealLine = useCallback(
+    (key: string) => {
+      const restored = key.startsWith("r") ? read?.restored?.find((r) => `r${r.edit_id}` === key) : undefined;
+      const turn = restored ? restored.after : Number(key);
+      const chapter = read && turn != null ? phaseOf(read.phases, turn) : null;
+      if (chapter)
+        setFolded((before) => {
+          if (!before.has(chapter.turn)) return before;
+          const next = new Set(before);
+          next.delete(chapter.turn);
+          return next;
+        });
+      // Shown with one voice only: back to all, so that the line found is there.
+      const speaker = restored ? restored.speaker : read?.turns.find((t) => t.index === turn)?.speaker;
+      if (focus && speaker !== focus) setFocus(null);
+      setRevealed({ key });
+    },
+    [read, focus],
+  );
+  const revealBlock = useCallback((key: string) => {
+    summaryRef.current
+      ?.querySelector(`[data-find-key="${key}"]`)
+      ?.scrollIntoView({ block: "center" });
+  }, []);
+  const replaceLine = useCallback(
+    (key: string, text: string) => correct({ kind: "edit_text", turn: Number(key), text }),
+    [correct],
+  );
+
   const session = detail?.session;
   const title = session
     ? (session.title ??
@@ -1228,6 +1282,18 @@ export function SessionPage({
                 {/* Said in both readings: what was refused or not carried over, and what an
                     undo did, never hidden in the one not shown (P8). */}
                 <div className="cl-review__shared">
+                  {finding > 0 && (
+                    <FindBar
+                      key={reading}
+                      request={finding}
+                      root={reading === "transcript" ? mainRef : summaryRef}
+                      pieces={reading === "transcript" ? lines : undefined}
+                      reveal={reading === "transcript" ? revealLine : revealBlock}
+                      replace={reading === "transcript" ? replaceLine : undefined}
+                      onUndo={(redo) => void history(redo)}
+                      onClose={() => setFinding(0)}
+                    />
+                  )}
                   {editError && (
                     <div className="cl-review__notice">
                       <Banner
@@ -1246,6 +1312,7 @@ export function SessionPage({
                   />
                 </div>
                 <div
+                  ref={mainRef}
                   className="cl-review__main"
                   hidden={reading !== "transcript"}
                 >
@@ -1264,6 +1331,7 @@ export function SessionPage({
                     pb={pb}
                     current={current}
                     editing={editing}
+                    reveal={revealed}
                   />
                   {selected.size > 0 && !guide && (
                     <div
@@ -1314,6 +1382,7 @@ export function SessionPage({
                 </div>
                 {summaryDrawn && (
                   <div
+                    ref={summaryRef}
                     className="cl-review__summary"
                     hidden={reading !== "summary"}
                   >

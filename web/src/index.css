@@ -7445,3 +7445,63 @@ button.cl-tree__more:hover {
     animation: none;
   }
 }
+
+/* ⌘F: the search in the page open. */
+.cl-find {
+  display: grid;
+  gap: var(--spacing-2);
+  padding: var(--spacing-2) var(--spacing-8) 0;
+  box-sizing: border-box;
+}
+
+.cl-find__row {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-1);
+}
+
+.cl-find__field {
+  flex: 1;
+  max-width: 420px;
+}
+
+.cl-find__count {
+  white-space: nowrap;
+  font-size: var(--font-size-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+.cl-find__near,
+.cl-find__action {
+  padding: 4px var(--spacing-2);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-element);
+  background: var(--color-background-surface);
+  color: var(--color-text-primary);
+  font: inherit;
+  font-size: var(--font-size-sm);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.cl-find__near[aria-pressed="true"] {
+  border-color: var(--color-accent);
+}
+
+.cl-find__action:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+/* The replace field sits under the search one. */
+.cl-find__replace {
+  padding-inline-start: 30px;
+}
+
+::highlight(cl-find) {
+  background-color: color-mix(in srgb, var(--color-accent) 22%, transparent);
+}
+
+::highlight(cl-find-current) {
+  background-color: color-mix(in srgb, var(--color-accent) 55%, transparent);
+}
