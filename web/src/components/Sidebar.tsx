@@ -22,6 +22,7 @@ import {
   shortDay,
   visibleSessions,
   type ProjectNode,
+  type Sending,
   type SpaceNode,
 } from "../library.ts";
 
@@ -50,6 +51,7 @@ export function Sidebar({
   current,
   onNewSession,
   onImport,
+  sending = null,
   onNewSpace,
   onChanged,
   onError,
@@ -65,6 +67,8 @@ export function Sidebar({
   /** What the main pane shows: a session, or a space's settings. */
   current: { sessionId: string | null; spaceId: number | null; page: string };
   onNewSession: (spaceId: number, projectId: number | null) => void;
+  /** A file being sent: said at the head of the space it goes to. */
+  sending?: Sending | null;
   /** « Importer un fichier… »: the Finder's window; the file is sent there at once. */
   onImport: (spaceId: number, projectId: number | null) => void;
   onNewSpace: () => void;
@@ -193,6 +197,23 @@ export function Sidebar({
                   </>
                 }
               />
+              {sending?.spaceId === node.space.id && (
+                <div
+                  className="cl-tree__row cl-tree__sending"
+                  data-level={1}
+                  role="progressbar"
+                  aria-valuemin={0}
+                  aria-valuemax={100}
+                  aria-valuenow={Math.round(sending.fraction * 100)}
+                  aria-label={`Envoi de « ${sending.name} »`}
+                >
+                  <span className="cl-tree__ring" aria-hidden />
+                  <span className="cl-tree__label">{sending.name.replace(/\.[^.]+$/, "")}</span>
+                  <span className="cl-tree__percent" aria-hidden>
+                    {Math.round(sending.fraction * 100)} %
+                  </span>
+                </div>
+              )}
               {open && (
                 <ul>
                   {creatingIn === node.space.id && (

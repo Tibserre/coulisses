@@ -77,6 +77,13 @@ export function sessionDot(
   return null;
 }
 
+/** A file being imported: its name, how much is sent, and the space it goes to. */
+export interface Sending {
+  name: string;
+  fraction: number;
+  spaceId: number | null;
+}
+
 export interface ProjectNode {
   project: Project;
   sessions: Session[];
