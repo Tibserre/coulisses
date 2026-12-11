@@ -10,15 +10,11 @@ la publication lit celle de `main`.
 
 ### Nouveautés
 
-- mêle la vitesse apprise et l'avancement observé dans le temps restant (traitement)
-- apprend la vitesse de ce Mac pour estimer le temps restant (traitement)
-- dit l'envoi d'un fichier en tête de son espace (colonne)
-- fait flotter la recherche ⌘F comme sur les planches (seance)
-- remplace partout d'une seule correction, annulée d'un seul ⌘Z (seance)
-- cherche dans la page ouverte avec ⌘F et remplace un endroit (seance)
-- « Tout remplacer » s'annule d'un seul Cmd-Z (corrections)
-- lit les répliques remises à leur place dans lire_transcript (connecteur)
-- fait choisir le « + » d'un espace entre enregistrer et importer (colonne)
+- ⌘F cherche dans la séance ouverte : toute la transcription, même les répliques hors de l'écran, ou le résumé affiché. Les endroits trouvés sont surlignés, « 3 sur 17 » dit où vous en êtes, et les mots proches (une faute, un mot mal transcrit) sont comptés à part.
+- Dans la transcription, « Remplacer » corrige l'endroit en cours, et « Tout remplacer » corrige toutes les répliques d'un coup. Un seul ⌘Z annule tout, et ces corrections suivent quand vous refaites le texte.
+- Le « + » d'un espace propose d'enregistrer ou d'importer un fichier. Pendant l'envoi, une ligne en tête de l'espace montre le fichier et son pourcentage.
+- Le temps restant d'un traitement apprend la vitesse de votre Mac, puis s'ajuste à l'avancement réel. Il ne remonte jamais.
+- Le connecteur des assistants lit les répliques remises, à leur place dans la transcription.
 
 ## v0.44.0 — 2026-12-11
 
