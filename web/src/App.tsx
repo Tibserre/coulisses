@@ -539,7 +539,7 @@ function Shell({ route }: { route: Route }) {
                 spaces={spaces}
               />
             ) : route.page === "space" ? (
-              <SpacePage id={route.id} onChanged={refresh} />
+              <SpacePage id={route.id} part={route.part} projects={projects} sessions={sessions} onChanged={refresh} />
             ) : route.page === "recording" ? (
               <RecordingPage
                 spaces={spaces}

@@ -87,6 +87,34 @@ export interface Project {
   archived: boolean;
 }
 
+/** A term read from a typed list or a CSV file, with its known wrong spellings. */
+export interface TermLine {
+  term: string;
+  variants: string[];
+  line?: number | null;
+}
+
+/** A line of a file that gives no term: its number, what is missing, what it holds. */
+export interface UnreadableLine {
+  line: number;
+  missing: string;
+  content: string;
+}
+
+/** What a list would add, before adding it. */
+export interface TermsPreview {
+  to_add: TermLine[];
+  already: TermLine[];
+  unreadable: UnreadableLine[];
+}
+
+/** What a list added: `entries` are given back as they are to undo the adding. */
+export interface TermsAdded {
+  entries: GlossaryEntry[];
+  already: TermLine[];
+  unreadable: UnreadableLine[];
+}
+
 export interface SearchPart {
   text: string;
   hit: boolean;
@@ -1062,8 +1090,8 @@ async function send<T>(
       method,
       keepalive,
       headers:
-        body === undefined ? undefined : { "Content-Type": "application/json" },
-      body: body === undefined ? undefined : JSON.stringify(body),
+        body === undefined || body instanceof FormData ? undefined : { "Content-Type": "application/json" },
+      body: body === undefined || body instanceof FormData ? body : JSON.stringify(body),
     });
   } catch {
     throw new ServiceError(
@@ -1076,6 +1104,11 @@ async function send<T>(
 }
 
 const getJson = <T>(path: string) => send<T>("GET", path);
+const fileForm = (file: File) => {
+  const form = new FormData();
+  form.append("fichier", file, file.name);
+  return form;
+};
 const sessionPath = (id: string) => `/api/seances/${encodeURIComponent(id)}`;
 const versionQuery = (version: string) => `?version=${encodeURIComponent(version)}`;
 
@@ -1231,6 +1264,9 @@ export const api = {
     send<Project>("POST", `/api/espaces/${spaceId}/projets`, { name }),
   updateProject: (id: number, changes: { name?: string; archived?: boolean }) =>
     send<Project>("PATCH", `/api/projets/${id}`, changes),
+  /** Several sessions into a project (or none): all of them, or none. */
+  moveSessions: (ids: string[], projectId: number | null) =>
+    send<Session[]>("PUT", "/api/seances/projet", { seances: ids, projet: projectId }),
   setSessionProject: (id: string, projectId: number | null) =>
     send<Session>("PUT", `${sessionPath(id)}/projet`, { projet: projectId }),
   search: (query: string) =>
@@ -1373,6 +1409,17 @@ export const api = {
     id: number,
     changes: Partial<Pick<Person, "name" | "role" | "kind" | "archived">>,
   ) => send<Person>("PATCH", `/api/personnes/${id}`, changes),
+  previewTerms: (spaceId: number, text: string) =>
+    send<TermsPreview>("POST", `/api/espaces/${spaceId}/glossaire/lot/apercu`, { texte: text }),
+  addTerms: (spaceId: number, text: string) =>
+    send<TermsAdded>("POST", `/api/espaces/${spaceId}/glossaire/lot`, { texte: text }),
+  previewImport: (spaceId: number, file: File) =>
+    send<TermsPreview>("POST", `/api/espaces/${spaceId}/glossaire/import/apercu`, fileForm(file)),
+  importTerms: (spaceId: number, file: File) =>
+    send<TermsAdded>("POST", `/api/espaces/${spaceId}/glossaire/import`, fileForm(file)),
+  /** Takes back what an adding added; refused (409) if one of them changed since. */
+  undoTerms: (spaceId: number, entries: GlossaryEntry[]) =>
+    send<void>("POST", `/api/espaces/${spaceId}/glossaire/annuler-ajout`, { entrees: entries }),
   glossary: (spaceId: number) =>
     getJson<GlossaryEntry[]>(`/api/espaces/${spaceId}/glossaire`),
   addEntry: (

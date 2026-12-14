@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Project, Session, Space } from "./api.ts";
-import { buildTree, parseRoute, sessionDot, sessionHref, sessionName } from "./library.ts";
+import { buildTree, connectorChanges, connectorChoice, nameMatches, parseRoute, sessionDot, sessionHref, sessionName } from "./library.ts";
 
 const NOW = new Date("2026-10-07T12:00:00Z");
 
@@ -11,7 +11,9 @@ test("a search hit opens its session at the measured time", () => {
   assert.deepEqual(parseRoute("#/seance/abc?t=nope"), { page: "session", id: "abc", at: null, tab: null });
   assert.equal(sessionHref("abc", 12.53), "#/seance/abc?t=12.5");
   assert.equal(sessionHref("abc", null, "summary"), "#/seance/abc?onglet=resume");
-  assert.deepEqual(parseRoute("#/espaces/3"), { page: "space", id: 3 });
+  assert.deepEqual(parseRoute("#/espaces/3"), { page: "space", id: 3, part: null });
+  assert.deepEqual(parseRoute("#/espaces/3/glossaire"), { page: "space", id: 3, part: "glossaire" });
+  assert.deepEqual(parseRoute("#/espaces/3/autre"), { page: "space", id: 3, part: null });
   assert.deepEqual(parseRoute("#/reglages"), { page: "settings", part: null });
   assert.deepEqual(parseRoute(""), { page: "home" });
 });
@@ -128,4 +130,19 @@ test("an import goes where it was asked, unless that space is archived", async (
     spaceId: 1,
     projectId: null,
   });
+});
+
+test("the connector's three answers stand for its two settings, closing keeps the names one", () => {
+  assert.equal(connectorChoice({ connector_access: false, connector_names: true }), "closed");
+  assert.equal(connectorChoice({ connector_access: true, connector_names: false }), "anonymous");
+  assert.equal(connectorChoice({ connector_access: true, connector_names: true }), "named");
+  assert.deepEqual(connectorChanges("closed"), { connector_access: false });
+  assert.deepEqual(connectorChanges("anonymous"), { connector_access: true, connector_names: false });
+  assert.deepEqual(connectorChanges("named"), { connector_access: true, connector_names: true });
+});
+
+test("a name is found without minding case or accents", () => {
+  assert.ok(nameMatches("Léa", "lea"));
+  assert.ok(nameMatches("Maëlle", "MAEL"));
+  assert.ok(!nameMatches("Paul", "lea"));
 });

@@ -6,10 +6,13 @@ import { formatDay } from "./retention.ts";
 export type Route =
   | { page: "home" }
   | { page: "session"; id: string; at: number | null; tab: "summary" | null }
-  | { page: "space"; id: number }
+  | { page: "space"; id: number; part: SpacePart | null }
   | { page: "actions"; ref: string | null }
   | { page: "recording" }
   | { page: "settings"; part: string | null };
+
+/** A space's detail pages, opened from its tiles (`#/espaces/3/glossaire`). */
+export type SpacePart = "personnes" | "glossaire" | "projets";
 
 /** `#/seance/<id>?t=12.5` opens a session at a measured time (a search hit). */
 export function parseRoute(hash: string): Route {
@@ -25,8 +28,8 @@ export function parseRoute(hash: string): Route {
       tab: params.get("onglet") === "resume" ? "summary" : null,
     };
   }
-  const space = /^#\/espaces\/(\d+)/.exec(path);
-  if (space) return { page: "space", id: Number(space[1]) };
+  const space = /^#\/espaces\/(\d+)(?:\/(personnes|glossaire|projets))?/.exec(path);
+  if (space) return { page: "space", id: Number(space[1]), part: (space[2] as SpacePart | undefined) ?? null };
   if (path.startsWith("#/enregistrement")) return { page: "recording" };
   if (path.startsWith("#/reglages")) return { page: "settings", part: params.get("onglet") };
   const actions = /^#\/actions(?:\/([^/?#]+))?/.exec(path);
@@ -206,4 +209,26 @@ export function importPlace(
 /** The sessions, the most recently recorded first. */
 export function latestFirst<S extends Pick<Session, "recorded_at">>(sessions: S[]): S[] {
   return [...sessions].sort((a, b) => b.recorded_at.localeCompare(a.recorded_at));
+}
+
+/** « Options du connecteur » (ADR 0065): one answer of three for its two settings. */
+export type ConnectorChoice = "closed" | "anonymous" | "named";
+
+export function connectorChoice(s: Pick<Space, "connector_access" | "connector_names">): ConnectorChoice {
+  return !s.connector_access ? "closed" : s.connector_names ? "named" : "anonymous";
+}
+
+/** Closing leaves the names setting as it was: opened again, it comes back. */
+export function connectorChanges(
+  choice: ConnectorChoice,
+): Partial<Pick<Space, "connector_access" | "connector_names">> {
+  return choice === "closed"
+    ? { connector_access: false }
+    : { connector_access: true, connector_names: choice === "named" };
+}
+
+/** A name matches what is typed without minding case or accents (« lea » finds Léa). */
+export function nameMatches(name: string, typed: string): boolean {
+  const bare = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().trim();
+  return bare(name).includes(bare(typed));
 }

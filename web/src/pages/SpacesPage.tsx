@@ -1,34 +1,59 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type DragEvent, type MouseEvent, type ReactNode } from "react";
 import { Banner } from "@astryxdesign/core/Banner";
 import { Button } from "@astryxdesign/core/Button";
-import { Heading } from "@astryxdesign/core/Heading";
+import { Dialog, DialogHeader } from "@astryxdesign/core/Dialog";
 import { MoreMenu } from "@astryxdesign/core/MoreMenu";
-import { Skeleton } from "@astryxdesign/core/Skeleton";
+import { Popover } from "@astryxdesign/core/Popover";
 import { Switch } from "@astryxdesign/core/Switch";
-import { Text } from "@astryxdesign/core/Text";
 import { TextInput } from "@astryxdesign/core/TextInput";
+import { Tooltip } from "@astryxdesign/core/Tooltip";
 import {
   api,
   type ActionInfo,
   type GlossaryEntry,
   type Language,
   type Person,
+  type Project,
+  type Session,
   type Space,
   type SpaceAction,
   type SpaceTemplate,
+  type TermsAdded,
+  type TermsPreview,
 } from "../api.ts";
-import { ChevronDown, Plus } from "lucide-react";
+import { Check, ChevronDown, ChevronLeft, ChevronRight, Folder, Info, Plus, Search, Upload } from "lucide-react";
 import { LanguageDownloadDialog, LanguagePick, useLanguages } from "../components/Languages.tsx";
 import { labelOf, languageReady, languageWord } from "../languages.ts";
 import { EditableTitle } from "../components/EditableTitle.tsx";
-import { plural } from "../format.ts";
-import { speakerInk, speakerTint } from "../theme/shared.ts";
+import { Face } from "../components/AttendeesSheet.tsx";
+import { formatDuration, plural } from "../format.ts";
+import { formatDay } from "../retention.ts";
+import {
+  connectorChanges,
+  connectorChoice,
+  nameMatches,
+  sessionHref,
+  sessionName,
+  type ConnectorChoice,
+  type SpacePart,
+} from "../library.ts";
 
-/** A space's settings (a troupe, a team, a client; ADR 0020), opened from its « … » menu
- *  in the side column: its name (the page's title, typed into in place), its people, its
- *  glossary, the summary it offers first.
+/** A space (a troupe, a team, a client; ADR 0020): a dashboard of tiles, each the size of
+ *  its weight (ADR 0105), and the detail pages its tiles open (people, glossary, projects).
  *  Nothing is deleted here: people and terms are archived, so past sessions keep them. */
-export function SpacePage({ id, onChanged }: { id: number; onChanged: () => Promise<void> }) {
+export function SpacePage({
+  id,
+  part,
+  projects,
+  sessions,
+  onChanged,
+}: {
+  id: number;
+  part: SpacePart | null;
+  projects: Project[];
+  sessions: Session[] | null;
+  onChanged: () => Promise<void>;
+}) {
   const [spaces, setSpaces] = useState<Space[] | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -46,13 +71,16 @@ export function SpacePage({ id, onChanged }: { id: number; onChanged: () => Prom
 
   const space = spaces?.find((s) => s.id === id) ?? null;
   return (
-    <main className="cl-spacepage">
+    <main className="cl-spacepage" data-bento>
       {error && <Banner status="error" title="Action refusée" description={error} isDismissable onDismiss={() => setError(null)} />}
       {spaces && !space && <Banner status="error" title="Espace introuvable" />}
       {space && (
-        <SpaceDetail
+        <SpaceView
           key={space.id}
           space={space}
+          part={part}
+          projects={projects.filter((p) => p.space_id === space.id && !p.archived)}
+          sessions={(sessions ?? []).filter((s) => s.space_id === space.id)}
           onChanged={async () => {
             await load();
             await onChanged();
@@ -102,32 +130,52 @@ export function NewSpaceForm({ onCreated, onCancel }: { onCreated: (space: Space
   );
 }
 
-function SpaceDetail({
+type Attempt = (action: () => Promise<unknown>) => Promise<boolean>;
+
+interface SpaceData {
+  space: Space;
+  people: Person[] | null;
+  glossary: GlossaryEntry[] | null;
+  projects: Project[];
+  sessions: Session[];
+  attempt: Attempt;
+  reload: () => Promise<void>;
+  onChanged: () => Promise<void>;
+  onError: (message: string | null) => void;
+}
+
+function SpaceView({
   space,
+  part,
+  projects,
+  sessions,
   onChanged,
   onError,
 }: {
   space: Space;
+  part: SpacePart | null;
+  projects: Project[];
+  sessions: Session[];
   onChanged: () => Promise<void>;
   onError: (message: string | null) => void;
 }) {
   const [people, setPeople] = useState<Person[] | null>(null);
   const [glossary, setGlossary] = useState<GlossaryEntry[] | null>(null);
 
-  const load = useCallback(async () => {
+  const reload = useCallback(async () => {
     const [p, g] = await Promise.all([api.people(space.id), api.glossary(space.id)]);
     setPeople(p);
     setGlossary(g);
   }, [space.id]);
   useEffect(() => {
-    void load().catch((e: Error) => onError(e.message));
-  }, [load, onError]);
+    void reload().catch((e: Error) => onError(e.message));
+  }, [reload, onError]);
 
   /** Done, then everything read again; refused, said at the top of the page. */
   const attempt: Attempt = async (action) => {
     try {
       await action();
-      await load();
+      await reload();
       await onChanged();
       onError(null);
       return true;
@@ -137,158 +185,299 @@ function SpaceDetail({
     }
   };
 
-  const present = (people ?? []).filter((p) => !p.archived);
-  const members = present.filter((p) => p.kind === "member").length;
-  const guests = present.length - members;
-  const terms = (glossary ?? []).filter((e) => !e.archived).length;
+  const data: SpaceData = { space, people, glossary, projects, sessions, attempt, reload, onChanged, onError };
+  if (part === "personnes") return <PeoplePage {...data} />;
+  if (part === "glossaire") return <GlossaryPage {...data} />;
+  if (part === "projets") return <ProjectsPage {...data} />;
+  return <Dashboard {...data} />;
+}
 
+const spaceHref = (space: Space, part?: SpacePart) => `#/espaces/${space.id}${part ? `/${part}` : ""}`;
+
+/** The top of a detail page: back to the space, the page's name, what it counts. */
+function DetailHead({ space, title, aside }: { space: Space; title: string; aside: ReactNode }) {
   return (
-    <div className="cl-space">
-      <header className="cl-space__head">
-        <Text type="supporting">Paramètres de l'espace</Text>
-        <EditableTitle
-          title={space.name}
-          onSave={async (name) => {
-            await api.updateSpace(space.id, { name });
-            await onChanged();
-          }}
-        />
-        <Text color="secondary" className="cl-space__counts">
-          {people !== null && glossary !== null && [
-            plural(members, "membre", "membres"),
-            guests ? plural(guests, "invité", "invités") : null,
-            plural(terms, "terme", "termes"),
-            space.archived ? "archivé" : null,
-          ]
-            .filter(Boolean)
-            .join(" · ")}
-        </Text>
-      </header>
+    <header className="cl-bento__top">
+      <div>
+        <a className="cl-bento__back" href={spaceHref(space)}>
+          <ChevronLeft size={15} strokeWidth={2} aria-hidden />
+          {space.name}
+        </a>
+        <h1 className="cl-bento__title">{title}</h1>
+      </div>
+      {aside}
+    </header>
+  );
+}
 
-      <PeopleSection spaceId={space.id} people={people} attempt={attempt} />
-      <GlossarySection spaceId={space.id} entries={glossary} attempt={attempt} />
-      <AutoSummaries spaceId={space.id} onError={onError} />
-      <SpaceLanguage space={space} attempt={attempt} onError={onError} />
+/** One tile of the grid: its name (with the round arrow when it opens a page, a click
+ *  anywhere else on it too), its count up right, what it holds. `line`: one row. */
+function Tile({
+  label,
+  count,
+  href,
+  area,
+  info,
+  line = false,
+  warm = false,
+  className,
+  children,
+}: {
+  label: string;
+  count?: number | null;
+  href?: string;
+  /** Its place on the 12 columns: « row / column / span rows / span columns ». */
+  area: string;
+  info?: string;
+  line?: boolean;
+  warm?: boolean;
+  className?: string;
+  children?: ReactNode;
+}) {
+  const open = href
+    ? (e: MouseEvent) => {
+        if (!(e.target as Element).closest("button, a, input, label, select, textarea, [role=dialog]"))
+          window.location.hash = href;
+      }
+    : undefined;
+  return (
+    <section
+      className={`cl-tile ${className ?? ""}`}
+      style={{ gridArea: area }}
+      aria-label={label}
+      data-line={line || undefined}
+      data-warm={warm || undefined}
+      data-opens={href ? true : undefined}
+      onClick={open}
+    >
+      <div className="cl-tile__head">
+        <span className="cl-tile__label">
+          {label}
+          {info && (
+            <Tooltip content={info}>
+              <span className="cl-tile__info" tabIndex={0} role="img" aria-label={info}>
+                <Info size={14} strokeWidth={1.75} aria-hidden />
+              </span>
+            </Tooltip>
+          )}
+          {href && (
+            <a className="cl-tile__go" href={href} aria-label={`Ouvrir la page ${label}`}>
+              <ChevronRight size={14} strokeWidth={2.25} aria-hidden />
+            </a>
+          )}
+        </span>
+        {line ? <span className="cl-tile__end">{children}</span> : count != null && <span className="cl-tile__count">{count}</span>}
+      </div>
+      {!line && children}
+    </section>
+  );
+}
 
-      <section className="cl-space__section">
-        <Heading level={3}>Voix</Heading>
-        <Switch
-          label="Reconnaître les voix d'une séance à l'autre"
-          description="Activé, Coulisses reconnaît les voix déjà nommées et propose leur nom (« C'est Marie ? ») : c'est toujours vous qui confirmez. Désactivé, les voix ne sont jamais comparées d'une séance à l'autre et on les nomme à chaque séance."
-          value={space.voice_recognition}
-          onChange={(on) => void attempt(() => api.updateSpace(space.id, { voice_recognition: on }))}
-        />
-      </section>
+/* ---------- The dashboard ---------- */
 
-      {/* What belongs to theatre, off by default (ADR 0091): sessions already made keep theirs. */}
-      <section className="cl-space__section">
-        <Heading level={3}>Théâtre</Heading>
-        <Switch
-          label="Jeu et personnages"
-          description="Pour les répétitions. Pendant l'enregistrement, on dit quand on joue et quand on discute, et les chapitres le reprennent. En nommant les voix, un nom peut être un personnage, joué par quelqu'un de l'espace."
-          value={space.theatre}
-          onChange={(on) => void attempt(() => api.updateSpace(space.id, { theatre: on }))}
-        />
-      </section>
-
-      <section className="cl-space__section">
-        <Heading level={3}>Connecteur des assistants</Heading>
-        <Text type="supporting">
-          Ce qu'un assistant branché à Coulisses peut lire de cet espace, quand le connecteur
-          est ouvert (<a href="#/reglages?onglet=connecteur">Réglages › Connecteur</a>).
-        </Text>
-        <Switch
-          label="Accessible au connecteur"
-          description="Fermé, cet espace n'apparaît dans aucune réponse, pas même dans la recherche."
-          value={space.connector_access}
-          onChange={(on) =>
-            void attempt(() => api.updateSpace(space.id, { connector_access: on }))
-          }
-        />
-        <Switch
-          label="Transmettre les noms"
-          description="Sans cette option, chaque nom connu de l'espace (présents, voix nommées, membres, invités, noms propres du glossaire) devient « Personne A », « Personne B »…, la même lettre pour la même personne dans toutes les séances de l'espace. Un personnage joué reste lisible : seul son interprète est masqué. C'est fait au mieux : un surnom, un diminutif ou un nom mal transcrit passe."
-          value={space.connector_names}
-          isDisabled={!space.connector_access}
-          onChange={(on) =>
-            void attempt(() => api.updateSpace(space.id, { connector_names: on }))
-          }
-        />
-      </section>
-
-      {/* At the end: archiving is rare, and never next to what one types. */}
-      <section className="cl-space__section">
-        <Heading level={3}>{space.archived ? "Espace archivé" : "Archiver l'espace"}</Heading>
-        <Text type="supporting">
-          {space.archived
-            ? "Il est rangé à part dans la colonne ; ses séances y restent."
-            : "Il est rangé à part dans la colonne, avec ses séances, qui restent consultables ; on n'y commence plus de séance. Rien n'est supprimé."}
-        </Text>
+function Dashboard(d: SpaceData) {
+  const { space, people, glossary, projects, sessions, attempt } = d;
+  const present = (people ?? []).filter((p) => !p.archived);
+  const terms = (glossary ?? []).filter((e) => !e.archived);
+  return (
+    <>
+      <header className="cl-bento__top">
         <div>
-          <Button
-            size="sm"
-            label={space.archived ? "Désarchiver" : "Archiver l'espace"}
-            clickAction={async () => {
-              await attempt(() => api.updateSpace(space.id, { archived: !space.archived }));
+          <span className="cl-bento__eye">Espace</span>
+          <EditableTitle
+            title={space.name}
+            onSave={async (name) => {
+              await api.updateSpace(space.id, { name });
+              await d.onChanged();
             }}
           />
         </div>
-      </section>
-    </div>
+        <MoreMenu
+          label="Autres actions sur l'espace"
+          size="sm"
+          alignment="end"
+          items={[
+            {
+              label: space.archived ? "Désarchiver l'espace" : "Archiver l'espace",
+              onClick: () => void attempt(() => api.updateSpace(space.id, { archived: !space.archived })),
+            },
+          ]}
+        />
+      </header>
+      <div className="cl-bento" data-fixed>
+        <Tile label="Personnes" count={people && present.length} href={spaceHref(space, "personnes")} area="1 / 1 / span 4 / span 5">
+          <PeopleFaces space={space} people={present} attempt={attempt} max={14} />
+        </Tile>
+        <Tile
+          label="Voix reconnues"
+          line
+          area="5 / 1 / span 1 / span 5"
+          info="Activé, Coulisses reconnaît les voix déjà nommées et propose leur nom (« C'est Marie ? ») : c'est toujours vous qui confirmez. Désactivé, les voix ne sont jamais comparées d'une séance à l'autre."
+        >
+          <Switch
+            label="Voix reconnues"
+            isLabelHidden
+            value={space.voice_recognition}
+            onChange={(on) => void attempt(() => api.updateSpace(space.id, { voice_recognition: on }))}
+          />
+        </Tile>
+        <Tile
+          label="Jeu et personnages"
+          line
+          area="6 / 1 / span 1 / span 5"
+          info="Pour les répétitions : pendant l'enregistrement, on dit quand on joue et quand on discute, et les chapitres le reprennent. En nommant les voix, un nom peut être un personnage."
+        >
+          <Switch
+            label="Jeu et personnages"
+            isLabelHidden
+            value={space.theatre}
+            onChange={(on) => void attempt(() => api.updateSpace(space.id, { theatre: on }))}
+          />
+        </Tile>
+        <Tile label="Glossaire" count={glossary && terms.length} href={spaceHref(space, "glossaire")} area="1 / 6 / span 3 / span 4">
+          <ul className="cl-chips" aria-label="Termes">
+            {terms.slice(0, 5).map((e) => (
+              <li key={e.id} className="cl-chip">
+                {e.term}
+              </li>
+            ))}
+            {terms.length > 5 && (
+              <li>
+                <a className="cl-chip" data-more href={spaceHref(space, "glossaire")}>
+                  +{terms.length - 5}
+                </a>
+              </li>
+            )}
+          </ul>
+          <div className="cl-tile__foot">
+            <TermsField space={space} reload={d.reload} onError={d.onError} />
+          </div>
+        </Tile>
+        <Tile label="Projets" count={projects.length} href={spaceHref(space, "projets")} area="4 / 6 / span 3 / span 4">
+          <ul className="cl-prjlist">
+            {projects.map((p) => (
+              <li key={p.id}>
+                <Folder size={16} strokeWidth={1.75} aria-hidden />
+                {p.name}
+                <i>{sessions.filter((s) => s.project_id === p.id).length}</i>
+              </li>
+            ))}
+            <li>
+              <span className="cl-prjlist__gap" aria-hidden />
+              Sans projet
+              <i>{sessions.filter((s) => s.project_id === null).length}</i>
+            </li>
+            <li>
+              <AddRow label="Nouveau projet" placeholder="Nom du projet" onAdd={(name) => attempt(() => api.createProject(space.id, name))} />
+            </li>
+          </ul>
+        </Tile>
+        <OfferedSummary space={space} onError={d.onError} />
+        <SpaceLanguage space={space} attempt={attempt} onError={d.onError} />
+        <ConnectorTile space={space} attempt={attempt} />
+      </div>
+    </>
+  );
+}
+
+/** The summary offered first in the « Résumé » tab of this space's sessions: its name, in
+ *  large. Summaries are made on demand only (ADR 0025): nothing runs on its own. */
+function OfferedSummary({ space, onError }: { space: Space; onError: (m: string | null) => void }) {
+  const [actions, setActions] = useState<ActionInfo[]>([]);
+  const [chosen, setChosen] = useState<SpaceAction[]>([]);
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    Promise.all([api.actions(), api.spaceActions(space.id)]).then(
+      ([all, mine]) => {
+        setActions(all);
+        setChosen(mine);
+      },
+      (e: Error) => onError(e.message),
+    );
+  }, [space.id, onError]);
+  const offered = chosen.find((c) => c.auto_run)?.action_ref ?? null;
+  const offer = async (ref: string | null) => {
+    setOpen(false);
+    try {
+      setChosen(await api.setOfferedAction(space.id, ref));
+      onError(null);
+    } catch (e) {
+      onError((e as Error).message);
+    }
+  };
+  const choices: [string | null, string][] = [...actions.map((a): [string, string] => [a.ref, a.name]), [null, "Aucun en particulier"]];
+  return (
+    <Tile
+      label="Résumé proposé"
+      warm
+      area="1 / 10 / span 2 / span 3"
+      info="Celui qui est proposé d'abord dans l'onglet Résumé des séances de cet espace. Aucun résumé ne se fait tout seul : vous le lancez."
+    >
+      <div className="cl-tile__foot cl-offered">
+        <span className="cl-offered__name">{actions.find((a) => a.ref === offered)?.name ?? "Aucun"}</span>
+        <Popover
+          isOpen={open}
+          onOpenChange={setOpen}
+          label="Résumé proposé"
+          placement="below"
+          alignment="end"
+          width={260}
+          padding={1}
+          content={
+            <ul className="cl-spacepick" aria-label="Résumé proposé">
+              {choices.map(([ref, name]) => (
+                <li key={ref ?? ""}>
+                  <button
+                    type="button"
+                    className="cl-spacepick__item"
+                    aria-current={ref === offered || undefined}
+                    onClick={() => void offer(ref)}
+                  >
+                    {name}
+                    {ref === offered && <Check size={14} strokeWidth={2.25} aria-hidden />}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          }
+        >
+          <button type="button" className="cl-offered__pick" aria-label="Changer le résumé proposé">
+            <ChevronDown size={16} strokeWidth={2} aria-hidden />
+          </button>
+        </Popover>
+      </div>
+    </Tile>
   );
 }
 
 /** The language its new sessions take (ADR 0072): changing it touches none of the
  *  sessions there already. One not on this Mac is offered to download, never fetched alone. */
-function SpaceLanguage({
-  space,
-  attempt,
-  onError,
-}: {
-  space: Space;
-  attempt: Attempt;
-  onError: (message: string | null) => void;
-}) {
+function SpaceLanguage({ space, attempt, onError }: { space: Space; attempt: Attempt; onError: (message: string | null) => void }) {
   const { languages, reload } = useLanguages(onError);
   const [toDownload, setToDownload] = useState<Language | null>(null);
   const label = languages ? labelOf(languages, space.language) : null;
   return (
-    <section className="cl-space__section">
-      <Heading level={3}>Langue des séances</Heading>
-      <Text color="secondary">
-        Les nouvelles séances de cet espace sont transcrites dans cette langue.
-        La changer ne touche pas les séances déjà là ; chacune se change à part.
-      </Text>
-      {languages === null ? (
-        <Skeleton width={160} height={20} radius={1} />
-      ) : (
-        <div>
-          <LanguagePick
-            languages={languages}
-            value={space.language}
-            title="Langue des séances"
-            onPick={(l) =>
-              // Not here: chosen once its download is started; closed before, nothing changes.
-              languageReady(l)
-                ? void attempt(() => api.updateSpace(space.id, { language: l.language }))
-                : setToDownload(l)
-            }
-          >
-            <button type="button" className="cl-modelpick">
-              <span className="cl-modelpick__name">
-                {label ?? "Langue plus prise en charge"}
-              </span>
-              <ChevronDown size={14} strokeWidth={1.75} aria-hidden />
-            </button>
-          </LanguagePick>
-        </div>
-      )}
-      {languages !== null && label === null && (
-        <Banner
-          status="warning"
-          title="Cette langue n'est plus prise en charge"
-          description="Ses nouvelles séances attendront qu'on leur choisisse une autre langue. Choisissez-en une pour l'espace."
-        />
+    <Tile
+      label="Langue par défaut"
+      line
+      area="3 / 10 / span 1 / span 3"
+      info="Les nouvelles séances de cet espace sont transcrites dans cette langue. La changer ne touche pas les séances déjà là."
+    >
+      {languages && (
+        <LanguagePick
+          languages={languages}
+          value={space.language}
+          title="Langue par défaut"
+          onPick={(l) =>
+            // Not here: chosen once its download is started; closed before, nothing changes.
+            languageReady(l) ? void attempt(() => api.updateSpace(space.id, { language: l.language })) : setToDownload(l)
+          }
+        >
+          <button type="button" className="cl-tile__value" data-warning={label === null || undefined}>
+            {label ?? "Plus prise en charge"}
+            <ChevronDown size={15} strokeWidth={2} aria-hidden />
+          </button>
+        </LanguagePick>
       )}
       <LanguageDownloadDialog
         language={toDownload}
@@ -301,58 +490,777 @@ function SpaceLanguage({
         onStarted={(started) => {
           void reload();
           const chosen = toDownload;
-          if (chosen && started > 0)
-            void attempt(() => api.updateSpace(space.id, { language: chosen.language }));
+          if (chosen && started > 0) void attempt(() => api.updateSpace(space.id, { language: chosen.language }));
         }}
       />
-    </section>
+    </Tile>
   );
 }
 
-/** The summary offered first in the « Résumé » tab of this space's sessions. Summaries are
- *  made on demand only (ADR 0025): nothing runs on its own. */
-function AutoSummaries({ spaceId, onError }: { spaceId: number; onError: (m: string | null) => void }) {
-  const [actions, setActions] = useState<ActionInfo[]>([]);
-  const [chosen, setChosen] = useState<SpaceAction[]>([]);
+const CONNECTOR: [ConnectorChoice, string, string][] = [
+  ["closed", "Espace fermé", "Cet espace n'apparaît dans aucune réponse d'un assistant, pas même dans la recherche."],
+  [
+    "anonymous",
+    "Ouvert, sans les noms",
+    "Chaque nom connu de l'espace devient « Personne A », « Personne B »…, la même lettre pour la même personne. C'est fait au mieux : un surnom ou un nom mal transcrit passe.",
+  ],
+  ["named", "Ouvert, avec les noms", "Un assistant lit les séances de l'espace avec leurs noms."],
+];
+
+/** What an assistant plugged into Coulisses may read of this space (ADR 0065). */
+function ConnectorTile({ space, attempt }: { space: Space; attempt: Attempt }) {
+  const chosen = connectorChoice(space);
+  return (
+    <Tile label="Options du connecteur" area="4 / 10 / span 3 / span 3">
+      <div className="cl-opts" role="radiogroup" aria-label="Options du connecteur">
+        {CONNECTOR.map(([choice, label, tip]) => (
+          <Tooltip key={choice} content={tip} placement="start">
+            <label className="cl-opt" data-on={choice === chosen || undefined}>
+              <input
+                type="radio"
+                aria-describedby={`connecteur-${space.id}-${choice}`}
+                name={`connecteur-${space.id}`}
+                checked={choice === chosen}
+                onChange={() => void attempt(() => api.updateSpace(space.id, connectorChanges(choice)))}
+              />
+              {label}
+              <span className="cl-hidden" id={`connecteur-${space.id}-${choice}`}>
+                {tip}
+              </span>
+              {choice === chosen && <Check size={16} strokeWidth={2.25} aria-hidden />}
+            </label>
+          </Tooltip>
+        ))}
+      </div>
+    </Tile>
+  );
+}
+
+/* ---------- People ---------- */
+
+/** Faces aligned under their tile's name: « Ajouter » first, `max` at most, then « +k ». */
+function PeopleFaces({
+  space,
+  people,
+  attempt,
+  max,
+  onAdd,
+  showRole = false,
+  emptyAdd = true,
+}: {
+  space: Space;
+  people: Person[];
+  attempt: Attempt;
+  max?: number;
+  onAdd?: () => void;
+  showRole?: boolean;
+  emptyAdd?: boolean;
+}) {
+  const shown = max != null && people.length > max ? people.slice(0, max - 1) : people;
+  const rest = people.length - shown.length;
+  return (
+    <ul className="cl-persons" data-roles={showRole || undefined}>
+      {emptyAdd && (
+        <li className="cl-person">
+          {onAdd ? (
+            <button type="button" className="cl-person__face" onClick={onAdd}>
+              <span className="cl-face" data-empty aria-hidden>
+                <Plus size={18} strokeWidth={1.75} />
+              </span>
+              <span className="cl-person__name">Ajouter</span>
+            </button>
+          ) : (
+            <a className="cl-person__face" href={`${spaceHref(space, "personnes")}?ajouter`}>
+              <span className="cl-face" data-empty aria-hidden>
+                <Plus size={18} strokeWidth={1.75} />
+              </span>
+              <span className="cl-person__name">Ajouter</span>
+            </a>
+          )}
+        </li>
+      )}
+      {shown.map((p) => (
+        <PersonFace key={p.id} space={space} person={p} attempt={attempt} showRole={showRole} />
+      ))}
+      {rest > 0 && (
+        <li className="cl-person">
+          <a className="cl-person__face" href={spaceHref(space, "personnes")} aria-label={`Voir les ${people.length} personnes`}>
+            <span className="cl-face" data-over aria-hidden>
+              +{rest}
+            </span>
+            <span className="cl-person__name">Voir tout</span>
+          </a>
+        </li>
+      )}
+    </ul>
+  );
+}
+
+/** A face: a click opens its card (name and role changed there, member or guest, archived);
+ *  a guest's « + » makes them a member. */
+function PersonFace({ space, person, attempt, showRole }: { space: Space; person: Person; attempt: Attempt; showRole: boolean }) {
+  const [open, setOpen] = useState(false);
+  const guest = person.kind === "guest";
+  return (
+    <li className="cl-person" data-archived={person.archived || undefined}>
+      <Popover
+        isOpen={open}
+        onOpenChange={setOpen}
+        label={person.name}
+        placement="below"
+        alignment="start"
+        width={300}
+        padding={3}
+        content={<PersonCard person={person} attempt={attempt} onDone={() => setOpen(false)} />}
+      >
+        <button type="button" className="cl-person__face" aria-label={`${person.name}${guest ? ", invité" : ""}`}>
+          <Face person={person} size="lg" />
+          <span className="cl-person__name">{person.name}</span>
+          {showRole && <small className="cl-person__role">{person.role || " "}</small>}
+        </button>
+      </Popover>
+      {guest && !person.archived && (
+        <Tooltip content="Passer membre">
+          <button
+            type="button"
+            className="cl-person__member"
+            aria-label={`Passer ${person.name} membre de ${space.name}`}
+            onClick={() => void attempt(() => api.updatePerson(person.id, { kind: "member" }))}
+          >
+            <Plus size={11} strokeWidth={2.25} aria-hidden />
+          </button>
+        </Tooltip>
+      )}
+    </li>
+  );
+}
+
+function PersonCard({ person, attempt, onDone }: { person: Person; attempt: Attempt; onDone: () => void }) {
+  const guest = person.kind === "guest";
+  return (
+    <div className="cl-personcard">
+      <InlineField
+        className="cl-personcard__name"
+        label={`Nom de ${person.name}`}
+        value={person.name}
+        required
+        onSave={(name) => attempt(() => api.updatePerson(person.id, { name }))}
+      />
+      <InlineField
+        label={`Rôle de ${person.name}`}
+        value={person.role ?? ""}
+        placeholder="Ajouter un rôle"
+        onSave={(role) => attempt(() => api.updatePerson(person.id, { role }))}
+      />
+      <div className="cl-personcard__actions">
+        <Button
+          size="sm"
+          label={guest ? "Passer membre" : "Passer invité"}
+          clickAction={async () => {
+            await attempt(() => api.updatePerson(person.id, { kind: guest ? "member" : "guest" }));
+          }}
+        />
+        <Button
+          size="sm"
+          variant="ghost"
+          label={person.archived ? "Désarchiver" : "Archiver"}
+          clickAction={async () => {
+            if (await attempt(() => api.updatePerson(person.id, { archived: !person.archived }))) onDone();
+          }}
+        />
+      </div>
+    </div>
+  );
+}
+
+function PeoplePage(d: SpaceData) {
+  const { space, people, attempt } = d;
+  const field = useRef<HTMLInputElement>(null);
+  const [query, setQuery] = useState("");
+  const [adding, setAdding] = useState(false);
   useEffect(() => {
-    Promise.all([api.actions(), api.spaceActions(spaceId)]).then(
-      ([all, mine]) => {
-        setActions(all);
-        setChosen(mine);
-      },
-      (e: Error) => onError(e.message),
-    );
-  }, [spaceId, onError]);
-  const offered = chosen.find((c) => c.auto_run)?.action_ref ?? "";
-  const offer = async (ref: string) => {
+    if (window.location.hash.endsWith("?ajouter")) field.current?.focus();
+  }, []);
+  const found = (people ?? []).filter((p) => nameMatches(p.name, query));
+  const members = found.filter((p) => !p.archived && p.kind === "member");
+  const guests = found.filter((p) => !p.archived && p.kind === "guest");
+  const archived = found.filter((p) => p.archived);
+  const typed = query.replace(/\s+/g, " ").trim();
+  const add = async () => {
+    if (!typed || adding) return;
+    setAdding(true);
+    if (await attempt(() => api.addPerson(space.id, { name: typed, kind: "member", role: null }))) setQuery("");
+    setAdding(false);
+  };
+  return (
+    <>
+      <DetailHead
+        space={space}
+        title="Personnes"
+        aside={
+          <label className="cl-bento__search">
+            <Search size={16} strokeWidth={1.75} aria-hidden />
+            <input
+              ref={field}
+              value={query}
+              placeholder="Chercher ou ajouter un nom"
+              aria-label="Chercher ou ajouter un nom"
+              readOnly={adding}
+              onChange={(e) => setQuery(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") void add();
+                else if (e.key === "Escape") setQuery("");
+              }}
+            />
+          </label>
+        }
+      />
+      <div className="cl-bento">
+        <Tile label="Membres" count={people && members.length} area="1 / 1 / span 4 / span 8">
+          <PeopleFaces
+            space={space}
+            people={members}
+            attempt={attempt}
+            showRole
+            onAdd={typed ? () => void add() : () => field.current?.focus()}
+          />
+        </Tile>
+        <Tile label="Invités" count={people && guests.length} area="1 / 9 / span 2 / span 4">
+          <PeopleFaces space={space} people={guests} attempt={attempt} showRole emptyAdd={false} />
+        </Tile>
+        <Tile label="Archivés" count={people && archived.length} area="3 / 9 / span 2 / span 4">
+          <PeopleFaces space={space} people={archived} attempt={attempt} showRole emptyAdd={false} />
+        </Tile>
+      </div>
+    </>
+  );
+}
+
+/* ---------- Glossary ---------- */
+
+/** Terms typed in a row, separated by commas: what they would add shows as they are typed
+ *  (the ones already there checked and greyed), Enter adds them, « Annuler » takes them back. */
+function TermsField({
+  space,
+  reload,
+  onError,
+  preview = false,
+}: {
+  space: Space;
+  reload: () => Promise<void>;
+  onError: (message: string | null) => void;
+  preview?: boolean;
+}) {
+  const [text, setText] = useState("");
+  const [seen, setSeen] = useState<TermsPreview | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [added, setAdded] = useState<TermsAdded | null>(null);
+  useEffect(() => {
+    if (!preview || !text.trim()) {
+      setSeen(null);
+      return;
+    }
+    let live = true;
+    const wait = window.setTimeout(() => {
+      api.previewTerms(space.id, text).then(
+        (p) => live && setSeen(p),
+        (e: Error) => live && onError(e.message),
+      );
+    }, 250);
+    return () => {
+      live = false;
+      window.clearTimeout(wait);
+    };
+  }, [preview, text, space.id, onError]);
+  const add = async () => {
+    if (!text.trim() || busy) return;
+    setBusy(true);
     try {
-      setChosen(await api.setOfferedAction(spaceId, ref || null));
+      setAdded(await api.addTerms(space.id, text));
+      setText("");
+      await reload();
+      onError(null);
+    } catch (e) {
+      onError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="cl-terms">
+      <label className="cl-terms__field" data-large={preview || undefined}>
+        <Plus size={preview ? 17 : 15} strokeWidth={1.75} aria-hidden />
+        <input
+          value={text}
+          readOnly={busy}
+          placeholder={preview ? "Ajouter des termes, séparés par des virgules" : "Ajouter des termes"}
+          aria-label="Ajouter des termes, séparés par des virgules"
+          spellCheck
+          lang="fr"
+          onChange={(e) => {
+            setText(e.target.value);
+            setAdded(null);
+          }}
+          onPaste={(e) => {
+            // A one-line field drops a pasted list's line breaks: each line becomes a term.
+            const pasted = e.clipboardData.getData("text");
+            if (!/[\r\n]/.test(pasted)) return;
+            e.preventDefault();
+            const el = e.currentTarget;
+            const lines = pasted.split(/\r?\n/).map((l) => l.trim()).filter(Boolean).join(", ");
+            setText(el.value.slice(0, el.selectionStart ?? el.value.length) + lines + el.value.slice(el.selectionEnd ?? el.value.length));
+            setAdded(null);
+          }}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") void add();
+            else if (e.key === "Escape") setText("");
+          }}
+        />
+      </label>
+      {seen && (seen.to_add.length > 0 || seen.already.length > 0) && (
+        <ul className="cl-chips" aria-label="À ajouter">
+          {seen.to_add.map((l) => (
+            <li key={`+${l.term}`} className="cl-chip">
+              {l.term}
+            </li>
+          ))}
+          {seen.already.map((l) => (
+            <li key={`=${l.term}`} className="cl-chip" data-already>
+              <Check size={12} strokeWidth={2.5} aria-hidden />
+              {l.term}
+              <span className="cl-hidden">, déjà dans le glossaire</span>
+            </li>
+          ))}
+        </ul>
+      )}
+      {added && <AddedLine space={space} added={added} reload={reload} onError={onError} onGone={() => setAdded(null)} />}
+    </div>
+  );
+}
+
+/** « 3 termes ajoutés » and « Annuler », which takes them all back at once. */
+function AddedLine({
+  space,
+  added,
+  reload,
+  onError,
+  onGone,
+}: {
+  space: Space;
+  added: TermsAdded;
+  reload: () => Promise<void>;
+  onError: (message: string | null) => void;
+  onGone: () => void;
+}) {
+  const n = added.entries.length;
+  return (
+    <div className="cl-terms__added" role="status">
+      <span>
+        {n ? plural(n, "terme ajouté", "termes ajoutés") : "Rien de nouveau"}
+        {added.already.length > 0 && `, ${plural(added.already.length, "déjà là", "déjà là")}`}
+      </span>
+      {n > 0 && (
+        <Button
+          size="sm"
+          variant="ghost"
+          label="Annuler"
+          clickAction={async () => {
+            try {
+              await api.undoTerms(space.id, added.entries);
+              await reload();
+              onGone();
+              onError(null);
+            } catch (e) {
+              onError((e as Error).message);
+            }
+          }}
+        />
+      )}
+    </div>
+  );
+}
+
+function GlossaryPage(d: SpaceData) {
+  const { space, glossary, attempt } = d;
+  const [showArchived, setShowArchived] = useState(false);
+  const terms = (glossary ?? []).filter((e) => !e.archived);
+  const archived = (glossary ?? []).filter((e) => e.archived);
+  return (
+    <>
+      <DetailHead space={space} title="Glossaire" aside={<span className="cl-bento__count">{glossary ? terms.length : ""}</span>} />
+      <div className="cl-bento">
+        <div className="cl-bento__column" style={{ gridArea: "1 / 1 / span 6 / span 8" }}>
+          <TermsField space={space} reload={d.reload} onError={d.onError} preview />
+          <ul className="cl-termcards" aria-label="Termes">
+            {terms.map((e) => (
+              <TermCard key={e.id} entry={e} attempt={attempt} />
+            ))}
+            {showArchived && archived.map((e) => <TermCard key={e.id} entry={e} attempt={attempt} />)}
+          </ul>
+          {archived.length > 0 && (
+            <div>
+              <Button
+                size="sm"
+                variant="ghost"
+                label={showArchived ? "Masquer les archivés" : `Voir ${plural(archived.length, "archivé", "archivés")}`}
+                onClick={() => setShowArchived(!showArchived)}
+              />
+            </div>
+          )}
+        </div>
+        <ImportTile space={space} reload={d.reload} onError={d.onError} />
+      </div>
+    </>
+  );
+}
+
+function splitVariants(text: string): string[] {
+  return text
+    .split(",")
+    .map((v) => v.trim())
+    .filter(Boolean);
+}
+
+/** A term and its known wrong spellings, struck through under it; a click changes them. */
+function TermCard({ entry, attempt }: { entry: GlossaryEntry; attempt: Attempt }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <li data-archived={entry.archived || undefined}>
+      <Popover
+        isOpen={open}
+        onOpenChange={setOpen}
+        label={entry.term}
+        placement="below"
+        alignment="start"
+        width={320}
+        padding={3}
+        content={
+          <div className="cl-personcard">
+            <InlineField
+              className="cl-personcard__name"
+              label={`Terme ${entry.term}`}
+              value={entry.term}
+              required
+              onSave={(term) => attempt(() => api.updateEntry(entry.id, { term }))}
+            />
+            <InlineField
+              label={`Graphies fautives de ${entry.term}`}
+              value={entry.variants.join(", ")}
+              placeholder="Ajouter des graphies fautives"
+              onSave={(variants) => attempt(() => api.updateEntry(entry.id, { variants: splitVariants(variants) }))}
+            />
+            <div className="cl-personcard__actions">
+              <Button
+                size="sm"
+                variant="ghost"
+                label={entry.archived ? "Désarchiver" : "Archiver"}
+                clickAction={async () => {
+                  if (await attempt(() => api.updateEntry(entry.id, { archived: !entry.archived }))) setOpen(false);
+                }}
+              />
+            </div>
+          </div>
+        }
+      >
+        <button type="button" className="cl-termcard">
+          <b>{entry.term}</b>
+          {entry.variants.length > 0 && (
+            <span className="cl-chips">
+              {entry.variants.map((v) => (
+                <s key={v} className="cl-chip" data-wrong>
+                  {v}
+                </s>
+              ))}
+            </span>
+          )}
+        </button>
+      </Popover>
+    </li>
+  );
+}
+
+/** « Importer une liste »: a CSV dropped or chosen, what it would add shown before adding
+ *  (the lines it cannot read with their number, what is missing and what they hold). */
+function ImportTile({ space, reload, onError }: { space: Space; reload: () => Promise<void>; onError: (m: string | null) => void }) {
+  const picker = useRef<HTMLInputElement>(null);
+  const [file, setFile] = useState<File | null>(null);
+  const [seen, setSeen] = useState<TermsPreview | null>(null);
+  const [over, setOver] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [added, setAdded] = useState<TermsAdded | null>(null);
+  const read = async (f: File) => {
+    setAdded(null);
+    try {
+      setSeen(await api.previewImport(space.id, f));
+      setFile(f);
       onError(null);
     } catch (e) {
       onError((e as Error).message);
     }
   };
+  const close = () => {
+    setFile(null);
+    setSeen(null);
+  };
   return (
-    <section className="cl-space__section">
-      <Heading level={3}>Résumé proposé</Heading>
-      <Text type="supporting">
-        Celui qui est proposé d'abord dans l'onglet Résumé des séances de cet espace. Aucun résumé ne se fait tout seul : vous le lancez, avec le modèle de votre choix.
-      </Text>
-      <label className="cl-select cl-select--inline">
-        <select aria-label="Résumé proposé" value={offered} onChange={(e) => void offer(e.target.value)}>
-          <option value="">Aucun en particulier</option>
-          {actions.map((a) => (
-            <option key={a.ref} value={a.ref}>
-              {a.name}
-            </option>
-          ))}
-        </select>
-      </label>
-    </section>
+    <Tile label="Importer une liste" area="1 / 9 / span 3 / span 4">
+      <div
+        className="cl-drop"
+        data-over={over || undefined}
+        onDragOver={(e: DragEvent) => {
+          if (!e.dataTransfer.types.includes("Files")) return;
+          e.preventDefault();
+          setOver(true);
+        }}
+        onDragLeave={() => setOver(false)}
+        onDrop={(e: DragEvent) => {
+          e.preventDefault();
+          setOver(false);
+          const f = e.dataTransfer.files[0];
+          if (f) void read(f);
+        }}
+      >
+        <Upload size={22} strokeWidth={1.75} aria-hidden />
+        <span>
+          Déposer un fichier CSV
+          <br />
+          ou{" "}
+          <button type="button" className="cl-drop__pick" onClick={() => picker.current?.click()}>
+            en choisir un
+          </button>
+        </span>
+        <input
+          ref={picker}
+          type="file"
+          accept=".csv,text/csv"
+          hidden
+          onChange={(e) => {
+            const f = e.target.files?.[0];
+            e.target.value = "";
+            if (f) void read(f);
+          }}
+        />
+      </div>
+      <a className="cl-drop__model" href="/api/glossaire/modele.csv" download>
+        Télécharger le modèle CSV
+      </a>
+      {added && <AddedLine space={space} added={added} reload={reload} onError={onError} onGone={() => setAdded(null)} />}
+      <Dialog isOpen={seen !== null} onOpenChange={(o) => !o && close()} width={560}>
+        <DialogHeader title={file?.name ?? "Importer une liste"} onOpenChange={() => close()} />
+        {seen && (
+          <div className="cl-dialog-body cl-import">
+            <p className="cl-import__sum">
+              {plural(seen.to_add.length, "terme à ajouter", "termes à ajouter")}
+              {seen.already.length > 0 && `, ${plural(seen.already.length, "déjà là", "déjà là")}`}
+              {seen.unreadable.length > 0 && `, ${plural(seen.unreadable.length, "ligne illisible", "lignes illisibles")}`}
+            </p>
+            {seen.to_add.length > 0 && (
+              <ul className="cl-chips">
+                {seen.to_add.map((l) => (
+                  <li key={`${l.line}-${l.term}`} className="cl-chip">
+                    {l.term}
+                  </li>
+                ))}
+              </ul>
+            )}
+            {seen.unreadable.length > 0 && (
+              <table className="cl-import__bad">
+                <thead>
+                  <tr>
+                    <th scope="col">Ligne</th>
+                    <th scope="col">Ce qui manque</th>
+                    <th scope="col">Contenu</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {seen.unreadable.map((u) => (
+                    <tr key={u.line}>
+                      <td>{u.line}</td>
+                      <td>{u.missing}</td>
+                      <td>{u.content}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+            <div className="cl-newspace__actions">
+              <Button variant="ghost" label="Annuler" onClick={close} />
+              <Button
+                variant="primary"
+                label={plural(seen.to_add.length, "Ajouter le terme", "Ajouter les termes")}
+                isDisabled={seen.to_add.length === 0 || busy}
+                clickAction={async () => {
+                  if (!file) return;
+                  setBusy(true);
+                  try {
+                    setAdded(await api.importTerms(space.id, file));
+                    close();
+                    await reload();
+                    onError(null);
+                  } catch (e) {
+                    onError((e as Error).message);
+                  } finally {
+                    setBusy(false);
+                  }
+                }}
+              />
+            </div>
+          </div>
+        )}
+      </Dialog>
+    </Tile>
   );
 }
 
-type Attempt = (action: () => Promise<unknown>) => Promise<boolean>;
+/* ---------- Projects ---------- */
+
+const DRAG_TYPE = "application/x-coulisses-seances";
+
+/** One project per tile on the left, its sessions on the right: checked, then « Déplacer
+ *  vers… », or dragged onto a project. */
+function ProjectsPage(d: SpaceData) {
+  const { space, projects, sessions, attempt } = d;
+  const [shown, setShown] = useState<number | null>(projects[0]?.id ?? null);
+  const [checked, setChecked] = useState<string[]>([]);
+  const [menu, setMenu] = useState(false);
+  const [dropOn, setDropOn] = useState<number | null | undefined>(undefined);
+  const list = sessions.filter((s) => s.project_id === shown).sort((a, b) => b.recorded_at.localeCompare(a.recorded_at));
+  const name = projects.find((p) => p.id === shown)?.name ?? "Sans projet";
+  const move = async (ids: string[], to: number | null) => {
+    setMenu(false);
+    if (await attempt(() => api.moveSessions(ids, to))) setChecked([]);
+  };
+  const moveToNew = async (ids: string[], projectName: string) => {
+    const ok = await attempt(async () => {
+      const made = await api.createProject(space.id, projectName);
+      await api.moveSessions(ids, made.id);
+    });
+    if (ok) setChecked([]);
+    // Made, but the move refused: the new project shows all the same, so it is not made twice.
+    else await d.onChanged();
+    return ok;
+  };
+  const show = (id: number | null) => {
+    setShown(id);
+    setChecked([]);
+  };
+  const dropProps = (id: number | null) => ({
+    "data-drop": dropOn === id || undefined,
+    onDragOver: (e: DragEvent) => {
+      if (!e.dataTransfer.types.includes(DRAG_TYPE) || id === shown) return;
+      e.preventDefault();
+      setDropOn(id);
+    },
+    onDragLeave: () => setDropOn(undefined),
+    onDrop: (e: DragEvent) => {
+      e.preventDefault();
+      setDropOn(undefined);
+      const ids = JSON.parse(e.dataTransfer.getData(DRAG_TYPE)) as string[];
+      void move(ids, id);
+    },
+  });
+  const count = (id: number | null) => sessions.filter((s) => s.project_id === id).length;
+  return (
+    <>
+      <DetailHead space={space} title="Projets" aside={<span className="cl-bento__count">{projects.length}</span>} />
+      <div className="cl-bento">
+        <div className="cl-bento__column" style={{ gridArea: "1 / 1 / span 6 / span 4" }}>
+          {[...projects.map((p): [number | null, string] => [p.id, p.name]), [null, "Sans projet"] as [null, string]].map(([id, label]) => (
+            <button
+              key={id ?? "none"}
+              type="button"
+              className="cl-pjtile"
+              aria-pressed={id === shown}
+              onClick={() => show(id)}
+              {...dropProps(id)}
+            >
+              {id !== null ? <Folder size={18} strokeWidth={1.75} aria-hidden /> : <span className="cl-prjlist__gap" aria-hidden />}
+              <b>{label}</b>
+              <span className="cl-tile__count">{count(id)}</span>
+            </button>
+          ))}
+          <div className="cl-pjtile" data-new>
+            <AddRow label="Nouveau projet" placeholder="Nom du projet" onAdd={(n) => attempt(() => api.createProject(space.id, n))} />
+          </div>
+        </div>
+        <section className="cl-tile" style={{ gridArea: "1 / 5 / span 6 / span 8" }} aria-label={`Les séances de ${name}`}>
+          <div className="cl-tile__head">
+            <span className="cl-tile__label">{name}</span>
+            {checked.length > 0 ? (
+              <span className="cl-tile__end">
+                {plural(checked.length, "séance", "séances")}
+                <Popover
+                  isOpen={menu}
+                  onOpenChange={setMenu}
+                  label="Déplacer vers"
+                  placement="below"
+                  alignment="end"
+                  width={240}
+                  padding={1}
+                  content={
+                    <ul className="cl-spacepick" aria-label="Déplacer vers">
+                      {[...projects.map((p): [number | null, string] => [p.id, p.name]), [null, "Sans projet"] as [null, string]]
+                        .filter(([id]) => id !== shown)
+                        .map(([id, label]) => (
+                          <li key={id ?? "none"}>
+                            <button type="button" className="cl-spacepick__item" onClick={() => void move(checked, id)}>
+                              {id !== null ? <Folder size={16} strokeWidth={1.75} aria-hidden /> : <span className="cl-prjlist__gap" aria-hidden />}
+                              {label}
+                            </button>
+                          </li>
+                        ))}
+                      {projects.length > 0 && <li className="cl-who__rule" aria-hidden />}
+                      <li>
+                        <AddRow label="Nouveau projet" placeholder="Nom du projet" onAdd={(n) => moveToNew(checked, n)} />
+                      </li>
+                    </ul>
+                  }
+                >
+                  <button type="button" className="cl-move">
+                    Déplacer vers…
+                  </button>
+                </Popover>
+              </span>
+            ) : (
+              <span className="cl-tile__count">{list.length}</span>
+            )}
+          </div>
+          <ul className="cl-srows">
+            {list.map((s) => {
+              const on = checked.includes(s.id);
+              return (
+                <li
+                  key={s.id}
+                  className="cl-srow"
+                  draggable
+                  onDragStart={(e) => {
+                    e.dataTransfer.setData(DRAG_TYPE, JSON.stringify(on ? checked : [s.id]));
+                    e.dataTransfer.effectAllowed = "move";
+                  }}
+                >
+                  <input
+                    type="checkbox"
+                    className="cl-srow__check"
+                    checked={on}
+                    aria-label={sessionName(s)}
+                    onChange={() => setChecked(on ? checked.filter((c) => c !== s.id) : [...checked, s.id])}
+                  />
+                  <a className="cl-srow__name" href={sessionHref(s.id)}>
+                    {sessionName(s)}
+                  </a>
+                  <span className="cl-srow__day">{formatDay(s.recorded_at)}</span>
+                  <span className="cl-srow__length">{s.duration_s != null ? formatDuration(s.duration_s) : ""}</span>
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+      </div>
+    </>
+  );
+}
+
+/* ---------- Typed in place ---------- */
 
 /** A value typed into in place, like a document (no box until hovered): Enter or leaving it
  *  saves, Escape gives back what was there; a name left empty gives it back too. A refused
@@ -413,7 +1321,7 @@ function InlineField({
   );
 }
 
-/** The row that adds one more: « + Ajouter … », then a name typed in place (Enter adds and
+/** The row that adds one more: « + label », then a name typed in place (Enter adds and
  *  stays open for the next one, Escape or leaving it empty closes it). */
 function AddRow({ label, placeholder, onAdd }: { label: string; placeholder: string; onAdd: (name: string) => Promise<boolean> }) {
   const [open, setOpen] = useState(false);
@@ -451,228 +1359,6 @@ function AddRow({ label, placeholder, onAdd }: { label: string; placeholder: str
           if (!name.trim()) setOpen(false);
         }}
       />
-    </div>
-  );
-}
-
-type Filter = "all" | Person["kind"];
-
-/** The space's people, members and guests in one list: each one's name and role typed into
- *  in place, a pill to make them a member or a guest, archived from their « … ». */
-function PeopleSection({ spaceId, people, attempt }: { spaceId: number; people: Person[] | null; attempt: Attempt }) {
-  const [filter, setFilter] = useState<Filter>("all");
-  const [showArchived, setShowArchived] = useState(false);
-  const shown = (people ?? []).filter((p) => filter === "all" || p.kind === filter);
-  const present = shown.filter((p) => !p.archived);
-  const archived = shown.filter((p) => p.archived);
-  return (
-    <section className="cl-space__section">
-      <div className="cl-space__bar">
-        <Heading level={3}>Personnes</Heading>
-        <div className="cl-filter" role="group" aria-label="Montrer">
-          {(
-            [
-              ["all", "Tous"],
-              ["member", "Membres"],
-              ["guest", "Invités"],
-            ] as const
-          ).map(([key, label]) => (
-            <button key={key} type="button" aria-pressed={filter === key} onClick={() => setFilter(key)}>
-              {label}
-            </button>
-          ))}
-        </div>
-      </div>
-      {people === null ? (
-        <RowsSkeleton />
-      ) : (
-        <ul className="cl-people">
-          {present.map((p) => (
-            <PersonRow key={p.id} person={p} attempt={attempt} />
-          ))}
-          {showArchived && archived.map((p) => <PersonRow key={p.id} person={p} attempt={attempt} />)}
-          <li>
-            <AddRow
-              label={filter === "guest" ? "Ajouter un invité" : "Ajouter une personne"}
-              placeholder="Prénom"
-              onAdd={(name) =>
-                attempt(() => api.addPerson(spaceId, { name, kind: filter === "guest" ? "guest" : "member", role: null }))
-              }
-            />
-          </li>
-        </ul>
-      )}
-      {archived.length > 0 && (
-        <div>
-          <Button
-            size="sm"
-            variant="ghost"
-            label={showArchived ? "Masquer les archivés" : `Voir ${plural(archived.length, "archivé", "archivés")}`}
-            onClick={() => setShowArchived(!showArchived)}
-          />
-        </div>
-      )}
-    </section>
-  );
-}
-
-function PersonRow({ person, attempt }: { person: Person; attempt: Attempt }) {
-  const guest = person.kind === "guest";
-  return (
-    <li className="cl-people__row" data-archived={person.archived || undefined}>
-      <span
-        className="cl-avatar"
-        style={{ background: speakerTint(person.color_slot), color: speakerInk(person.color_slot) }}
-        aria-hidden
-      >
-        {person.name.trim().charAt(0).toUpperCase()}
-      </span>
-      <InlineField
-        className="cl-people__name"
-        label={`Nom de ${person.name}`}
-        value={person.name}
-        required
-        onSave={(name) => attempt(() => api.updatePerson(person.id, { name }))}
-      />
-      <InlineField
-        className="cl-people__role"
-        label={`Rôle de ${person.name}`}
-        value={person.role ?? ""}
-        placeholder="Ajouter un rôle"
-        onSave={(role) => attempt(() => api.updatePerson(person.id, { role }))}
-      />
-      <button
-        type="button"
-        className="cl-pill"
-        title={guest ? "Passer membre" : "Passer invité"}
-        onClick={() => void attempt(() => api.updatePerson(person.id, { kind: guest ? "member" : "guest" }))}
-      >
-        {guest ? "Invité" : "Membre"}
-      </button>
-      <span className="cl-people__more">
-        <MoreMenu
-          label={`Options de ${person.name}`}
-          size="sm"
-          alignment="end"
-          items={[
-            {
-              label: guest ? "Passer membre" : "Passer invité",
-              onClick: () => void attempt(() => api.updatePerson(person.id, { kind: guest ? "member" : "guest" })),
-            },
-            {
-              label: person.archived ? "Désarchiver" : "Archiver",
-              onClick: () => void attempt(() => api.updatePerson(person.id, { archived: !person.archived })),
-            },
-          ]}
-        />
-      </span>
-    </li>
-  );
-}
-
-function splitVariants(text: string): string[] {
-  return text
-    .split(",")
-    .map((v) => v.trim())
-    .filter(Boolean);
-}
-
-/** The space's words, in the same list: each term and its known wrong spellings typed into
- *  in place, archived from its « … ». */
-function GlossarySection({
-  spaceId,
-  entries,
-  attempt,
-}: {
-  spaceId: number;
-  entries: GlossaryEntry[] | null;
-  attempt: Attempt;
-}) {
-  const [showArchived, setShowArchived] = useState(false);
-  const present = (entries ?? []).filter((e) => !e.archived);
-  const archived = (entries ?? []).filter((e) => e.archived);
-  return (
-    <section className="cl-space__section">
-      <Heading level={3}>Glossaire</Heading>
-      <Text type="supporting">
-        Prénoms, jargon, exercices, personnages récurrents, sigles. Ils aident la transcription ; les graphies fautives
-        connues sont signalées à la relecture.
-      </Text>
-      {entries === null ? (
-        <RowsSkeleton />
-      ) : (
-        <ul className="cl-people">
-          {present.map((e) => (
-            <GlossaryRow key={e.id} entry={e} attempt={attempt} />
-          ))}
-          {showArchived && archived.map((e) => <GlossaryRow key={e.id} entry={e} attempt={attempt} />)}
-          <li>
-            <AddRow
-              label="Ajouter un terme"
-              placeholder="Terme"
-              onAdd={(term) => attempt(() => api.addEntry(spaceId, { term, variants: [] }))}
-            />
-          </li>
-        </ul>
-      )}
-      {archived.length > 0 && (
-        <div>
-          <Button
-            size="sm"
-            variant="ghost"
-            label={showArchived ? "Masquer les archivés" : `Voir ${plural(archived.length, "archivé", "archivés")}`}
-            onClick={() => setShowArchived(!showArchived)}
-          />
-        </div>
-      )}
-    </section>
-  );
-}
-
-function GlossaryRow({ entry, attempt }: { entry: GlossaryEntry; attempt: Attempt }) {
-  return (
-    <li className="cl-people__row cl-people__row--term" data-archived={entry.archived || undefined}>
-      <InlineField
-        className="cl-people__name"
-        label={`Terme ${entry.term}`}
-        value={entry.term}
-        required
-        onSave={(term) => attempt(() => api.updateEntry(entry.id, { term }))}
-      />
-      <InlineField
-        className="cl-people__role"
-        label={`Graphies fautives de ${entry.term}`}
-        value={entry.variants.join(", ")}
-        placeholder="Ajouter des graphies fautives"
-        onSave={(variants) => attempt(() => api.updateEntry(entry.id, { variants: splitVariants(variants) }))}
-      />
-      <span className="cl-people__more">
-        <MoreMenu
-          label={`Options de ${entry.term}`}
-          size="sm"
-          alignment="end"
-          items={[
-            {
-              label: entry.archived ? "Désarchiver" : "Archiver",
-              onClick: () => void attempt(() => api.updateEntry(entry.id, { archived: !entry.archived })),
-            },
-          ]}
-        />
-      </span>
-    </li>
-  );
-}
-
-/** A list while it is read: three rows' shapes. */
-function RowsSkeleton() {
-  return (
-    <div className="cl-people cl-skeleton" aria-busy="true">
-      {[0.3, 0.22, 0.26].map((w, i) => (
-        <div key={i} className="cl-people__row">
-          <Skeleton width={28} height={28} radius="rounded" index={i} />
-          <Skeleton width={`${w * 100}%`} height={12} radius={1} index={i} />
-        </div>
-      ))}
     </div>
   );
 }
