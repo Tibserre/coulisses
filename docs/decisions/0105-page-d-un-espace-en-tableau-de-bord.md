@@ -10,11 +10,11 @@ La page d'un espace était une longue fiche : personnes, glossaire, résumé pro
 - **« Options du connecteur »** : une réponse sur trois, « Espace fermé », « Ouvert, sans les noms », « Ouvert, avec les noms ». Ce sont les deux réglages de l'ADR 0065, rien de neuf dans les données ; fermer l'espace laisse le réglage des noms tel quel.
 - **Trois pages de détail**, ouvertes par le rond à flèche à côté du nom de la tuile, ou d'un clic ailleurs sur elle :
   - **Personnes** : Membres, Invités, Archivés, chacun sa tuile, les visages alignés sous le titre ; un champ « Chercher ou ajouter un nom » en haut à droite (Entrée ajoute un membre). Un clic sur un visage ouvre sa fiche : son nom et son rôle s'y changent, membre ou invité, archiver. Le « + » d'un invité le passe membre.
-  - **Glossaire** : un terme par carte, ses graphies fautives barrées dessous ; un clic la change. Un champ ajoute plusieurs termes séparés par des virgules (une liste collée, une ligne par terme, aussi) (ce qu'ils ajouteraient se voit en tapant, les termes déjà là cochés et grisés) ; « Importer une liste » lit un CSV et montre d'abord ce qu'il ajoutera. « Annuler », juste après, retire tout ce qui vient d'être ajouté.
+  - **Glossaire** : un terme par carte, ses graphies fautives barrées dessous ; un clic la change. Un champ ajoute plusieurs termes séparés par des virgules (une liste collée, une ligne par terme, aussi) (ce qu'ils ajouteraient se voit en tapant, les termes déjà là cochés et grisés) ; « Importer une liste » lit un fichier Excel (.xlsx, sa première feuille) ou CSV, et montre d'abord ce qu'il ajoutera ; un modèle de chacun se télécharge. « Annuler », juste après, retire tout ce qui vient d'être ajouté.
   - **Projets** : un projet par tuile à gauche, ses séances à droite ; on coche des séances puis « Déplacer vers… », ou on les glisse sur un projet. Toutes passent, ou aucune.
 
 ## Conséquences
-- Les « Mots proposés » des maquettes et la lecture des fichiers Excel attendent une décision (questions ouvertes, G1) : leur place reste vide jusque-là.
+- Les « Mots proposés » des maquettes attendent une décision (questions ouvertes, G1) : leur place reste vide jusque-là. La lecture des fichiers Excel, accordée par l'utilisateur le même jour, est faite par le service.
 - La tuile « Voix reconnues » montre l'interrupteur ; les visages des voix connues viendront avec l'écran des voix reconnues (ADR 0103).
 
 ## Alternatives écartées

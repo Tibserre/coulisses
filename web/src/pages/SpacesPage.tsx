@@ -979,7 +979,7 @@ function TermCard({ entry, attempt }: { entry: GlossaryEntry; attempt: Attempt }
   );
 }
 
-/** « Importer une liste »: a CSV dropped or chosen, what it would add shown before adding
+/** « Importer une liste »: an Excel (.xlsx, its first sheet) or CSV file dropped or chosen, what it would add shown before adding
  *  (the lines it cannot read with their number, what is missing and what they hold). */
 function ImportTile({ space, reload, onError }: { space: Space; reload: () => Promise<void>; onError: (m: string | null) => void }) {
   const picker = useRef<HTMLInputElement>(null);
@@ -1022,7 +1022,7 @@ function ImportTile({ space, reload, onError }: { space: Space; reload: () => Pr
       >
         <Upload size={22} strokeWidth={1.75} aria-hidden />
         <span>
-          Déposer un fichier CSV
+          Déposer un fichier Excel ou CSV
           <br />
           ou{" "}
           <button type="button" className="cl-drop__pick" onClick={() => picker.current?.click()}>
@@ -1032,7 +1032,7 @@ function ImportTile({ space, reload, onError }: { space: Space; reload: () => Pr
         <input
           ref={picker}
           type="file"
-          accept=".csv,text/csv"
+          accept=".xlsx,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv"
           hidden
           onChange={(e) => {
             const f = e.target.files?.[0];
@@ -1041,9 +1041,16 @@ function ImportTile({ space, reload, onError }: { space: Space; reload: () => Pr
           }}
         />
       </div>
-      <a className="cl-drop__model" href="/api/glossaire/modele.csv" download>
-        Télécharger le modèle CSV
-      </a>
+      <p className="cl-drop__model">
+        Modèle :{" "}
+        <a href="/api/glossaire/modele.xlsx" download>
+          Excel
+        </a>
+        {" · "}
+        <a href="/api/glossaire/modele.csv" download>
+          CSV
+        </a>
+      </p>
       {added && <AddedLine space={space} added={added} reload={reload} onError={onError} onGone={() => setAdded(null)} />}
       <Dialog isOpen={seen !== null} onOpenChange={(o) => !o && close()} width={560}>
         <DialogHeader title={file?.name ?? "Importer une liste"} onOpenChange={() => close()} />
@@ -1087,7 +1094,7 @@ function ImportTile({ space, reload, onError }: { space: Space; reload: () => Pr
               <Button variant="ghost" label="Annuler" onClick={close} />
               <Button
                 variant="primary"
-                label={plural(seen.to_add.length, "Ajouter le terme", "Ajouter les termes")}
+                label={seen.to_add.length === 1 ? "Ajouter le terme" : `Ajouter les ${seen.to_add.length} termes`}
                 isDisabled={seen.to_add.length === 0 || busy}
                 clickAction={async () => {
                   if (!file) return;

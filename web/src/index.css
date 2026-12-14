@@ -3395,9 +3395,14 @@ button.cl-tree__more:hover {
 }
 
 .cl-drop__model {
-  margin-top: 10px;
+  margin: 10px 0 0;
   font-size: var(--font-size-sm);
+  color: var(--color-text-secondary);
+}
+
+.cl-drop__model a {
   color: var(--color-text-primary);
+  text-underline-offset: 3px;
 }
 
 .cl-import {

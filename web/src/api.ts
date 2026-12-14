@@ -87,7 +87,7 @@ export interface Project {
   archived: boolean;
 }
 
-/** A term read from a typed list or a CSV file, with its known wrong spellings. */
+/** A term read from a typed list or an Excel or CSV file, with its known wrong spellings. */
 export interface TermLine {
   term: string;
   variants: string[];
