@@ -9,7 +9,7 @@
 ## À trancher par la mesure (banc d'essai)
 | # | Question |
 |---|---|
-| M1 | ~~Moteur de transcription pour Rapide et pour Qualité max.~~ Tranché : un seul profil, la chaîne retenue du moteur (2026-10-02) ; deux moteurs, précis par défaut et rapide : en cours, ADR 0100 proposée (2026-12-14). |
+| M1 | ~~Moteur de transcription pour Rapide et pour Qualité max.~~ Tranché : un seul profil, la chaîne retenue du moteur (2026-10-02) ; deux moteurs, précis par défaut et rapide (2026-12-14, ADR 0100). |
 | M2 | L'alignement forcé améliore-t-il les horodatages d'un moteur qui en fournit déjà nativement ? |
 | M3 | Moteur et seuil de diarisation qui maximisent la pureté en discussion sans exploser le nombre de locuteurs. |
 | M4 | La déréverbération aide-t-elle la diarisation ? Et la transcription ? |

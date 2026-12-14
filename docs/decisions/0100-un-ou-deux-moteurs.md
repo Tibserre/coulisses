@@ -1,6 +1,6 @@
 # 0100 — Un ou deux moteurs
 
-Statut : Proposée (2026-12-14 : décision de l'utilisateur, relayée par Pilotage ; la migration 0017 et la source des profils vocaux attendent son accord).
+Statut : Acceptée (2026-12-14 : décision de l'utilisateur, relayée par Pilotage ; ADR et migration 0017 acceptés par l'utilisateur le même jour ; la source des profils vocaux reste à trancher).
 
 ## Contexte
 Le moteur publiera deux profils :
@@ -47,7 +47,7 @@ Aujourd'hui, le service tient un seul profil, fixé à son démarrage. Il le mon
 
 ## Conséquences
 - Le service ne tient plus un seul profil fixé au démarrage. `EngineModels`, les langues, la file des tâches, le connecteur, les versions et l'export des temps raisonnent par profil.
-- Une migration (0017) : `session.profile`. Elle attend l'accord de l'utilisateur.
+- Une migration (0017) : `session.profile`, accordée.
 - Le code qui dépend de la nouvelle version du Moteur attend qu'elle soit étiquetée.
 - La spec change avec le code : §7.4 (le temps), l'enregistrement, les Réglages, la relance (« Un autre moteur viendra… », §7.6), et la phrase « un second profil ne viendra que si le banc trouve mieux en plus lent », que le rapide contredit. Il faut aussi le glossaire (« Moteur », « Profil ») et la ligne « un seul profil » du `CLAUDE.md` de l'application.
 
