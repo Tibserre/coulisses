@@ -764,3 +764,13 @@ test("the time of the line heard pauses, then goes on; another plays from its st
     toggles: false,
   });
 });
+
+test("a click on a word plays from its measured start, never from a word without one", async () => {
+  const { playFrom } = await import("./transcript.ts");
+  const words = [{ start: 1.2 }, { start: null }, { start: 0 }];
+  assert.equal(playFrom(words, 0), 1.2);
+  assert.equal(playFrom(words, 1), null);
+  assert.equal(playFrom(words, 2), 0);
+  assert.equal(playFrom(words, 5), null);
+  assert.equal(playFrom(words, null), null);
+});

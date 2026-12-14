@@ -7649,3 +7649,27 @@ button.cl-tree__more:hover {
   color: var(--color-text-secondary);
   font-variant-numeric: tabular-nums;
 }
+
+/* A word with a measured start: hovered, a light ground; a click plays from it (P2: a
+   word without a measured time is never marked, never plays). */
+.cl-word[data-playable] {
+  cursor: pointer;
+}
+
+.cl-word[data-playable]:hover {
+  margin: -2px -4px;
+  padding: 2px 4px;
+  border-radius: 5px;
+  background: var(--color-background-muted);
+}
+
+/* A line reached by the keyboard, before it is typed into. */
+.cl-words:not([contenteditable]):focus-visible {
+  outline: 2px solid var(--color-text-primary);
+  outline-offset: 4px;
+  border-radius: var(--radius-inner);
+}
+
+.cl-words[contenteditable] ::selection {
+  background: color-mix(in srgb, var(--color-accent) 24%, transparent);
+}
