@@ -10,8 +10,6 @@ import {
   EllipsisVertical,
   FileUp,
   FolderPlus,
-  House,
-  ListChecks,
   Mic,
   Plus,
   Settings,
@@ -45,7 +43,7 @@ function readFolded(): Set<string> {
 
 /** The side column (ADR 0106): one space at a time, the one looked at. Its name heads it
  *  (the list of the others behind it), its faces open its page; then its projects as
- *  groups, « Sans projet », « Ajouter », and three round buttons at the bottom. A session
+ *  groups, « Sans projet », « Ajouter », and « Réglages », round, at the bottom. A session
  *  is dragged onto a project (or « Sans projet ») to move it. Folding is remembered. */
 export function Sidebar({
   node,
@@ -219,16 +217,10 @@ export function Sidebar({
         </button>
       )}
       <div className="cl-sidebar__bottom">
-        <RoundLink href="#/" label="Accueil" on={current.page === "home"}>
-          <House size={18} strokeWidth={1.75} aria-hidden />
-        </RoundLink>
-        <RoundLink href="#/actions" label="Actions de résumé" on={current.page === "actions"}>
-          <ListChecks size={18} strokeWidth={1.75} aria-hidden />
-        </RoundLink>
         <RoundLink
           href="#/reglages"
           label={stepsLeft > 0 ? "Réglages : une mise à jour demande un geste sur ce Mac" : "Réglages"}
-          on={current.page === "settings"}
+          on={current.page === "settings" || current.page === "actions"}
         >
           <Settings size={18} strokeWidth={1.75} aria-hidden />
           {stepsLeft > 0 && <span className="cl-tree__dot cl-sidebar__dot" data-dot="steps" aria-hidden />}

@@ -3078,7 +3078,7 @@ a.cl-iconbtn {
   color: var(--color-text-primary);
 }
 
-/* Home, summary actions, settings: three rounds, their name in a tooltip. */
+/* « Réglages », round, its name in a tooltip (ADR 0106). */
 .cl-round {
   position: relative;
   width: 38px;

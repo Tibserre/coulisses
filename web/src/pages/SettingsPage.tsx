@@ -274,7 +274,22 @@ export function SettingsPage({
           </>
         )}
 
-        {part === "redaction" && <WritingModels />}
+        {part === "redaction" && (
+          <>
+            <WritingModels />
+            {/* Out of the side column (ADR 0106): the summary actions are reached from here. */}
+            <section className="cl-settings__section">
+              <Heading level={3}>Actions de résumé</Heading>
+              <div className="cl-settings__buttons">
+                <Button
+                  label="Ouvrir les actions de résumé"
+                  size="sm"
+                  onClick={() => (window.location.hash = "#/actions")}
+                />
+              </div>
+            </section>
+          </>
+        )}
 
         {part === "transcription" && (
           <>

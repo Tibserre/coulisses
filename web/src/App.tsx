@@ -422,7 +422,7 @@ function Shell({ route }: { route: Route }) {
           variant="ghost"
           onClick={toggleSidebar}
         />
-        <a className="cl-brand" href="#/">
+        <a className="cl-brand" href="#/" aria-label="Coulisses, accueil">
           <AudioLines
             size={20}
             strokeWidth={1.75}
