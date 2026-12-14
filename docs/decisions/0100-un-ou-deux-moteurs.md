@@ -1,6 +1,6 @@
 # 0100 — Un ou deux moteurs
 
-Statut : Acceptée (2026-12-14 : décision de l'utilisateur, relayée par Pilotage ; ADR et migration 0017 acceptés par l'utilisateur le même jour ; la source des profils vocaux reste à trancher).
+Statut : Acceptée (2026-12-14 : décision de l'utilisateur, relayée par Pilotage ; ADR et migration 0017 acceptés par l'utilisateur le même jour ; les profils vocaux appris surtout du précis, décision de l'utilisateur relayée par Pilotage le même jour).
 
 ## Contexte
 Le moteur publiera deux profils :
@@ -35,7 +35,7 @@ Aujourd'hui, le service tient un seul profil, fixé à son démarrage. Il le mon
 - **Les langues** se vérifient pour le profil de chaque séance. Le refus de supprimer une langue tient compte des séances de chacun des deux moteurs.
 - **Le temps appris** (`pace`, ADR 0096 précisée) se calcule par moteur, sans mélange : le profil et la sorte de la tâche (premier traitement ou relance). Toutes les tâches portent déjà leur profil. Sans historique, l'écran prend l'ordre de grandeur que le Moteur publie pour ce profil, au lieu des 10 min par heure.
 - **Les empreintes de voix** (ADR 0055, 0057). Les deux moteurs calculent les empreintes avec le même modèle WeSpeaker. Elles se comparent donc, et chaque personne garde un seul profil vocal, quel que soit le moteur d'une séance.
-  - Piste à trancher par l'utilisateur : nourrir les profils surtout des séances traitées en précis, dont les voix sont plus propres (83 % contre 79 % en présentiel, mesure du Moteur).
+  - Les profils s'apprennent surtout du précis (« oui, apprends les voix surtout du précis ») : les voix y sont plus propres (83 % contre 79 % en présentiel, mesure du Moteur). Le profil d'une personne se fait des confirmations des séances traitées en précis. Celles du rapide ne servent que si la personne n'en a aucune en précis, pour qu'elle soit quand même reconnue.
   - Le profil vocal est recalculé à chaque fois, sans rien stocker : cette règle se change sans migration.
 - **Ce que le Moteur doit publier** dans `coulisses.api`, pour chaque profil : son nom à montrer, une phrase, ses modèles et environnements (pour l'état installé et le retrait), et l'ordre de grandeur de son temps. L'application ne nomme aucun modèle (P6) et ne fait correspondre aucun identifiant de profil à un nom.
 - **L'API pour Interface** (forme indicative, figée avec le code) :
