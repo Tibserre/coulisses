@@ -52,10 +52,27 @@ Aujourd'hui, le service tient un seul profil, fixé à son démarrage. Il le mon
 - **Retirer le précis** fait du rapide le moteur par défaut. Le refus tient toujours tant qu'une séance pas encore traitée a choisi le précis.
 - **Ce que l'API donne pour chaque moteur** : s'il est installé, ce qu'il ajoute ou prend, et son temps par heure d'audio ; le moteur par défaut ; le moteur de la séance. Ce dernier se change pendant l'enregistrement et dans « Qui était là ? », jusqu'au début du traitement.
 
+## Précisé le 2026-12-14 : un moteur à mettre à jour
+L'utilisateur, cité par le Moteur : « il faut un état de moteur "mise à jour à faire" » ; « faut pousser vraiment à changer pour être à jour ». Le Moteur v1.16.0 le donne dans `readiness(profil)` (ADR 0102 du Moteur) :
+- `update` : la chaîne était installée et le moteur a avancé ;
+- `outdated` : les modèles installés à une ancienne révision, qui tournent encore ;
+- `replaces` : sur chaque pièce manquante, ce qu'elle remplace déjà sur ce Mac.
+
+Ce que fait le service :
+- **Trois états par moteur** dans `GET /api/moteurs` : installé, à installer, ou mise à jour à faire. Ils sont lus tels quels de `update`, jamais devinés.
+- **Avec la mise à jour à faire**, le service donne aussi :
+  - ce qu'elle télécharge ;
+  - ce qu'elle remplace, et la place que libère la suppression des anciennes pièces une fois la mise à jour faite (ADR 0049, toujours sur décision de l'utilisateur) ;
+  - depuis quand ce Mac la voit à faire.
+- **« Depuis quand »** est la première fois que le service a vu `update`. Il est retenu dans `app_setting` (`engine_update_seen:<profil>`), sans migration, et effacé quand la mise à jour est faite. C'est ce qui permet d'insister avec le temps.
+- **Un moteur à mettre à jour traite toujours** : ses anciens modèles tournent encore (`outdated`). Rien n'est bloqué, et rien ne se télécharge sans un clic (P1).
+- **La façon de pousser** suit les trois niveaux choisis pour la mise à jour de l'app : une pastille, une carte une fois par version, puis une fenêtre au lancement au-delà de 7 jours. Design la dessine, et l'utilisateur la valide. Ce qu'une carte écartée doit retenir s'ajoute à `app_setting` de la même façon.
+- **La fenêtre des mises à jour** (ADR 0049) présente une mise à jour de moteur sous ce nom, au lieu de « ce qui manque ».
+
 ## Conséquences
 - Le service ne tient plus un seul profil fixé au démarrage. `EngineModels`, les langues, la file des tâches, le connecteur, les versions et l'export des temps raisonnent par profil.
 - Une migration (0017) : `session.profile`, accordée.
-- Le code qui dépend de la nouvelle version du Moteur attend qu'elle soit étiquetée.
+- Le code qui dépend de la nouvelle version du Moteur (v1.16.0 : profils, `update`, `outdated`, `replaces`, profil dans la provenance) attend qu'elle soit étiquetée.
 - La spec change avec le code : §7.4 (le temps), l'enregistrement, les Réglages, la relance (« Un autre moteur viendra… », §7.6), et la phrase « un second profil ne viendra que si le banc trouve mieux en plus lent », que le rapide contredit. Il faut aussi le glossaire (« Moteur », « Profil ») et la ligne « un seul profil » du `CLAUDE.md` de l'application.
 
 ## Alternatives écartées
