@@ -7656,7 +7656,8 @@ button.cl-tree__more:hover {
   cursor: pointer;
 }
 
-.cl-word[data-playable]:hover {
+/* The word being heard keeps its own mark only. */
+.cl-word[data-playable]:not([data-current]):hover {
   margin: -2px -4px;
   padding: 2px 4px;
   border-radius: 5px;

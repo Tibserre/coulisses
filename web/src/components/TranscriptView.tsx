@@ -118,6 +118,7 @@ function Word({
       className="cl-word"
       data-word={index}
       data-playable={playable || undefined}
+      data-current={isCurrent || undefined}
       data-unsure={doubtful || undefined}
       data-added={word.added || undefined}
       data-suggestion={word.suggestion ? true : undefined}
