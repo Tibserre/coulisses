@@ -45,6 +45,13 @@ Aujourd'hui, le service tient un seul profil, fixé à son démarrage. Il le mon
   - `PUT /api/seances/{id}/moteur` : 409 une fois la tâche prise ;
   - `SessionDetail` dit le moteur de la séance, et `pace` celui de ce moteur.
 
+## Précisé le 2026-12-14 : les écrans validés
+Écrans « choisir son moteur » validés par l'utilisateur, relayés par Design. Le Moteur a mesuré que le précis contient tout le rapide.
+- **Le rapide est la base** : il est toujours là et ne se retire jamais à part. C'est le « dernier moteur installé » de la règle de retrait.
+- **Seul le précis s'installe ou se retire**. Il ajoute environ 1,1 Go au rapide.
+- **Retirer le précis** fait du rapide le moteur par défaut. Le refus tient toujours tant qu'une séance pas encore traitée a choisi le précis.
+- **Ce que l'API donne pour chaque moteur** : s'il est installé, ce qu'il ajoute ou prend, et son temps par heure d'audio ; le moteur par défaut ; le moteur de la séance. Ce dernier se change pendant l'enregistrement et dans « Qui était là ? », jusqu'au début du traitement.
+
 ## Conséquences
 - Le service ne tient plus un seul profil fixé au démarrage. `EngineModels`, les langues, la file des tâches, le connecteur, les versions et l'export des temps raisonnent par profil.
 - Une migration (0017) : `session.profile`, accordée.
