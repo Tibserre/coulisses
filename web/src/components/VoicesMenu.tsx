@@ -1,9 +1,10 @@
 import { useRef, useState } from "react";
 import { Popover } from "@astryxdesign/core/Popover";
 import { Tooltip } from "@astryxdesign/core/Tooltip";
-import { User } from "lucide-react";
+import { Check, User, X } from "lucide-react";
 import type { Person, Speaker } from "../api.ts";
 import { formatDuration, plural } from "../format.ts";
+import { recognised } from "../transcript.ts";
 import { speakerInk, speakerTint } from "../theme/shared.ts";
 import { Face } from "./AttendeesSheet.tsx";
 
@@ -60,6 +61,73 @@ export function VoiceFace({
   );
 }
 
+/** A voice recognised, not yet named (ADR 0057): the person's initial in their colour, in a
+ *  dashed ring: only a proposal until a yes (P3). */
+export function ProposedFace({
+  speaker,
+  size = "sm",
+}: {
+  speaker: Speaker;
+  size?: "sm" | "md";
+}) {
+  const proposal = speaker.proposal;
+  if (!proposal) return <Face size={size} />;
+  return (
+    <span
+      className="cl-face"
+      data-size={size}
+      data-proposed
+      style={{
+        background: speakerTint(proposal.color_slot),
+        color: speakerInk(proposal.color_slot),
+      }}
+      aria-hidden
+    >
+      {initial(proposal.name)}
+    </span>
+  );
+}
+
+/** « C'est Marie ? » answered: no (kept, the same question does not come back) or yes. */
+export function YesNo({
+  name,
+  merge = false,
+  disabled = false,
+  onAnswer,
+}: {
+  name: string;
+  merge?: boolean;
+  disabled?: boolean;
+  onAnswer: (yes: boolean) => void;
+}) {
+  const no = `Non, ce n'est pas ${name}`;
+  const yes = merge ? `Oui, c'est aussi ${name} : réunir les deux voix` : `Oui, c'est ${name}`;
+  return (
+    <span className="cl-yn">
+      <button
+        type="button"
+        className="cl-yn__no"
+        aria-label={no}
+        title={no}
+        disabled={disabled}
+        onClick={() => onAnswer(false)}
+      >
+        <X size={14} strokeWidth={2} />
+      </button>
+      <button
+        type="button"
+        className="cl-yn__yes"
+        aria-label={yes}
+        title={yes}
+        disabled={disabled}
+        onClick={() => onAnswer(true)}
+      >
+        <Check size={14} strokeWidth={2.25} />
+      </button>
+    </span>
+  );
+}
+
 /** A voice without a name, small: the empty place of « Qui parle ? » (dashed, a silhouette). */
 function EmptyVoice() {
   return (
@@ -81,8 +149,12 @@ export function VoicesMenu({
   current = null,
   twins = [],
   tip,
+  open: openProp,
+  onOpenChange,
   onPick,
   onMerge,
+  onAnswer,
+  answering = false,
 }: {
   /** Every voice with a label. */
   voices: Speaker[];
@@ -96,13 +168,28 @@ export function VoicesMenu({
   tip?: string;
   onPick: (voice: Speaker) => void;
   onMerge?: (pair: [Speaker, Speaker]) => void;
+  /** The list opened from outside (« Une par une »). */
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
+  /** No / yes to a voice recognised (ADR 0057): with it, they are listed first, asked. */
+  onAnswer?: (voice: Speaker, yes: boolean) => void;
+  /** An answer is on its way: the no / yes wait. */
+  answering?: boolean;
 }) {
-  const [open, setOpen] = useState(false);
+  const [own, setOwn] = useState(false);
+  const open = openProp ?? own;
+  const setOpen = (next: boolean) => {
+    setOwn(next);
+    onOpenChange?.(next);
+  };
   const button = useRef<HTMLButtonElement>(null);
   const named = voices.filter((v) => v.named);
-  // Each voice keeps its place (as while recording): the named, then an empty place for each
-  // one to name; past the pile's places, « +N ».
-  const places = [...named, ...toName];
+  const asked = onAnswer ? recognised(voices, people) : [];
+  const isAsked = (v: Speaker) => asked.some((r) => r.voice === v);
+  // Each voice keeps its place (as while recording): the named, the recognised (dashed, in
+  // their person's colour), then an empty place for each one to name; past the pile's
+  // places, « +N ».
+  const places = [...named, ...asked.map((r) => r.voice), ...toName.filter((v) => !isAsked(v))];
   const over = places.length > PILE ? places.length - (PILE - 1) : 0;
   const shown = over ? places.slice(0, PILE - 1) : places;
   const faces = (
@@ -110,6 +197,8 @@ export function VoicesMenu({
       {shown.map((v) =>
         v.named ? (
           <VoiceFace key={v.label} voice={v} people={people} size="sm" />
+        ) : isAsked(v) ? (
+          <ProposedFace key={v.label} speaker={v} />
         ) : (
           <EmptyVoice key={v.label} />
         ),
@@ -138,10 +227,23 @@ export function VoicesMenu({
       </button>
     </li>
   );
-  const left = toName.filter((v) => v !== current);
+  const ask = ({ voice, person, merge }: (typeof asked)[number]) => (
+    <li key={voice.label} className="cl-voices__asked">
+      <ProposedFace speaker={voice} />
+      <span className="cl-spacepick__what">{person.name} ?</span>
+      <span className="cl-who__time">{formatDuration(voice.seconds)}</span>
+      <YesNo
+        name={person.name}
+        merge={merge}
+        disabled={answering}
+        onAnswer={(yes) => onAnswer?.(voice, yes)}
+      />
+    </li>
+  );
+  const left = toName.filter((v) => v !== current && !isAsked(v));
   const first = current && !current.named ? [current, ...left] : left;
   // Nothing named yet: the empty places, and straight to the voice to name first.
-  if (named.length === 0 && !current) {
+  if (named.length === 0 && !current && asked.length === 0) {
     if (toName.length === 0) return null; // no voice that speaks: nothing to name
     return (
       <>
@@ -170,12 +272,21 @@ export function VoicesMenu({
         label="Les voix de la séance"
         placement="below"
         alignment="start"
-        width={280}
+        width={asked.length ? 348 : 280}
         padding={1}
         content={
           <ul className="cl-spacepick" aria-label="Les voix de la séance">
+            {asked.length > 0 && (
+              <li className="cl-linevoices__title" aria-hidden>
+                Reconnues
+              </li>
+            )}
+            {asked.map(ask)}
+            {asked.length > 0 && first.length > 0 && (
+              <li className="cl-who__rule" aria-hidden />
+            )}
             {first.map(row)}
-            {named.length > 0 && first.length > 0 && (
+            {named.length > 0 && (first.length > 0 || asked.length > 0) && (
               <li className="cl-who__rule" aria-hidden />
             )}
             {named.map(row)}
@@ -202,7 +313,7 @@ export function VoicesMenu({
           ref={button}
           type="button"
           className="cl-pile cl-who__pile"
-          aria-label={`${tip ? `${tip} : ` : ""}${plural(named.length, "voix nommée", "voix nommées")}, ${plural(toName.length, "à nommer", "à nommer")}. Voir les voix`}
+          aria-label={`${tip ? `${tip} : ` : ""}${plural(named.length, "voix nommée", "voix nommées")}, ${asked.length ? `${plural(asked.length, "reconnue", "reconnues")}, ` : ""}${plural(toName.length - asked.length, "à nommer", "à nommer")}. Voir les voix`}
         >
           {faces}
         </button>

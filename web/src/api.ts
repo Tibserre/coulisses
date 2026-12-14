@@ -899,7 +899,13 @@ export type EditRequest =
   | { kind: "edit_texts"; lines: { turn: number; text: string }[] }
   | { kind: "set_phase"; turn: number; phase_kind?: PhaseKind | null; title?: string | null }
   | { kind: "remove_phase"; turn: number }
-  | { kind: "reject_voice_match"; speaker: string; person_id: number };
+  | { kind: "reject_voice_match"; speaker: string; person_id: number }
+  /** Several voices named at once (the voices recognised, ADR 0103): all written or none,
+   *  one batch, one Cmd-Z; a person who already has a voice is a merge, as for one. */
+  | {
+      kind: "assign_speakers";
+      voices: { speaker: string; person_id?: number | null; name?: string | null; character?: string | null }[];
+    };
 
 export type Provenance = Record<string, unknown> & {
   run_id: string;

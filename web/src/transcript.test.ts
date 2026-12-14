@@ -14,6 +14,9 @@ import {
   turnSeconds,
   namingLines,
   askFor,
+  recognised,
+  askedTogether,
+  whoAsk,
   hasVoice,
   whoOrder,
   voiceTurns,
@@ -601,7 +604,29 @@ test("the guided naming: voices in the order heard, the recognised person, then 
     person: people[0],
     merge: true,
   });
-  assert.equal(askFor(v2, people, [v1, v2]), null);
+  assert.deepEqual(
+    recognised([v1, v2, ana, anaAgain], people).map((r) => [r.voice.label, r.person.name, r.merge]),
+    [
+      ["1", "Cléo", false],
+      ["4", "Ana", true],
+    ],
+  );
+});
+
+test("one « Oui » names together neither a merge nor a second voice of a person", () => {
+  const cleo = { id: 3, name: "Cléo" } as Person;
+  const ana = { id: 1, name: "Ana" } as Person;
+  const r = (label: string, person: Person, merge = false) => ({ label, person, merge });
+  assert.deepEqual(
+    askedTogether([r("1", cleo), r("2", ana, true), r("3", cleo), r("4", ana)]).map((x) => x.label),
+    ["1", "4"],
+  );
+});
+
+test("the header asks of the voices recognised by their names, each once", () => {
+  assert.equal(whoAsk(["Marie"]), "Marie ?");
+  assert.equal(whoAsk(["Marie", "Paul"]), "Marie et Paul ?");
+  assert.equal(whoAsk(["Marie", "Paul", "Marie", "Léa"]), "Marie, Paul et Léa ?");
 });
 
 test("voices to name come the most talkative first, with their own lines", () => {
@@ -753,4 +778,10 @@ test("a batch of corrections is listed and named once", () => {
   const shown = listedEdits(halfUndone)[0];
   assert.equal(shown.id, 3);
   assert.equal(editLabel(shown, halfUndone), "Texte corrigé sur 2 répliques");
+  // The voices recognised named by one « Oui » (ADR 0103): a batch of voices.
+  const voices = [
+    { ...edits[0], id: 5, kind: "assign_speaker", batch: "b2", description: "Voix 1 → Marie" },
+    { ...edits[0], id: 6, kind: "merge_speakers", batch: "b2", description: "Voix 2 réunie à Paul" },
+  ];
+  assert.equal(editLabel(voices[1], voices), "2 voix nommées");
 });

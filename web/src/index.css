@@ -7647,3 +7647,128 @@ button.cl-tree__more:hover {
   color: var(--color-text-secondary);
   font-variant-numeric: tabular-nums;
 }
+
+/* A voice recognised (ADR 0057): its person's colour in a dashed ring, a proposal only. */
+.cl-face[data-proposed] {
+  box-sizing: border-box;
+  border: 1.5px dashed currentColor;
+}
+
+/* « Marie, Paul et Léa ? » beside the pile: one yes for all, or one by one. */
+.cl-voices__ask {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--spacing-3);
+  margin-left: var(--spacing-2);
+}
+
+.cl-voices__question {
+  font-family: var(--font-family-heading);
+  font-size: 17px;
+  font-weight: var(--font-weight-medium);
+  letter-spacing: -0.01em;
+}
+
+.cl-voices__asked {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-3);
+  min-height: 40px;
+  padding: var(--spacing-1) var(--spacing-1) var(--spacing-1) var(--spacing-3);
+}
+
+/* No / yes to a voice recognised: two small rounds, yes in the accent. */
+.cl-yn {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--spacing-2);
+}
+
+.cl-voices__asked .cl-yn {
+  margin-left: var(--spacing-3);
+}
+
+.cl-yn__no,
+.cl-yn__yes {
+  width: 28px;
+  height: 28px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border-radius: 50%;
+  cursor: pointer;
+  transition: background-color 160ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.cl-voices__ask .cl-yn__no,
+.cl-voices__ask .cl-yn__yes {
+  width: 32px;
+  height: 32px;
+}
+
+.cl-yn__no {
+  border: 1px solid var(--color-border);
+  background: var(--color-background-surface);
+  color: var(--color-text-primary);
+}
+
+.cl-yn__no:hover {
+  background: var(--color-background-muted);
+}
+
+.cl-yn__yes {
+  border: 0;
+  background: var(--color-accent);
+  color: #fff;
+}
+
+.cl-yn__yes:hover {
+  background: color-mix(in srgb, var(--color-accent) 88%, black);
+}
+
+.cl-yn__no:disabled,
+.cl-yn__yes:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.cl-yn__no:focus-visible,
+.cl-yn__yes:focus-visible {
+  outline: 2px solid var(--color-text-primary);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cl-yn__no,
+  .cl-yn__yes {
+    transition: none;
+  }
+}
+
+/* A line whose voice is recognised: « Marie ? », the question mark paler (ADR 0057). */
+.cl-name__doubt {
+  margin-left: 0.3em;
+  opacity: 0.55;
+}
+
+/* « C'est Marie ? » from a line's name. */
+.cl-lineask {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 52px;
+  padding: 0 var(--spacing-3);
+  white-space: nowrap;
+}
+
+.cl-lineask__question {
+  font-family: var(--font-family-heading);
+  font-size: 16px;
+  font-weight: var(--font-weight-medium);
+  letter-spacing: -0.01em;
+}
+
+.cl-name[data-proposed] {
+  font-weight: var(--font-weight-medium);
+}

@@ -41,7 +41,7 @@ import { ReviewSkeleton } from "../components/ReviewSkeleton.tsx";
 import { ExportButton } from "../components/ExportButton.tsx";
 import { SpeakerFocusBar } from "../components/SpeakerFocus.tsx";
 import { WhoSpeaks } from "../components/WhoSpeaks.tsx";
-import { VoicesMenu } from "../components/VoicesMenu.tsx";
+import { VoicesMenu, YesNo } from "../components/VoicesMenu.tsx";
 import { ProvenanceDialog } from "../components/ProvenanceDialog.tsx";
 import {
   CorrectionsHistory,
@@ -108,6 +108,9 @@ import {
   turnAt,
   speakerMarks,
   wordAt,
+  recognised,
+  askedTogether,
+  whoAsk,
 } from "../transcript.ts";
 import { finishingOver } from "../processing.ts";
 import { usePlayback } from "../usePlayback.ts";
@@ -161,6 +164,9 @@ export function SessionPage({
   const [lastSelected, setLastSelected] = useState<number | null>(null);
   const [giving, setGiving] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
+  const [voicesOpen, setVoicesOpen] = useState(false);
+  /** An answer to a voice recognised is on its way: no second one meanwhile. */
+  const [answering, setAnswering] = useState(false);
   const [menuError, setMenuError] = useState<string | null>(null);
   const [stopProblem, setStopProblem] = useState<string | null>(null);
   // Said by the stop of the recording that just opened this page (P8).
@@ -542,6 +548,24 @@ export function SessionPage({
     [id, viewRun, refused, provisional],
   );
 
+  /** No / yes to a voice recognised (ADR 0057): yes names it (a merge when that person
+   *  already has a voice), no is kept so the same question does not come back. */
+  const answerVoice = useCallback(
+    (voice: Speaker, yes: boolean) => {
+      const person = voice.proposal?.person_id;
+      if (!voice.label || person == null) return;
+      setAnswering(true);
+      void correct(
+        yes
+          ? { kind: "assign_speaker", speaker: voice.label, person_id: person }
+          : { kind: "reject_voice_match", speaker: voice.label, person_id: person },
+      )
+        .catch(() => undefined)
+        .finally(() => setAnswering(false));
+    },
+    [correct],
+  );
+
   // Corrections not carried over to the version shown (ADR 0097): each one is taken back
   // or left at its passage, one after the other.
   const [asking, setAsking] = useState<number | null>(null);
@@ -631,6 +655,7 @@ export function SessionPage({
       editingTurn,
       setEditingTurn,
       nameVoice: (label: string) => nameVoiceRef.current(label),
+      answerVoice,
       theatre,
       selected,
       toggleSelected: (turn: number, extend: boolean) => {
@@ -675,6 +700,7 @@ export function SessionPage({
       toRedo,
       asking,
       answer,
+      answerVoice,
     ],
   );
 
@@ -836,6 +862,21 @@ export function SessionPage({
       .find((o) => o.person_id === v.person_id && !o.character);
     return first ? [[first, v] as [Speaker, Speaker]] : [];
   });
+
+  // The voices recognised (ADR 0057): asked in the header, in the pile and on their lines,
+  // never named without a yes (P3).
+  const asked = recognised(voices, people);
+  const together = askedTogether(asked);
+  // The header asks one voice when it cannot ask several together.
+  const askOne = together.length < 2 ? (together[0] ?? asked[0]) : null;
+  // « Oui » names them in one batch: all written or none, one Cmd-Z (ADR 0103).
+  const confirmAll = () => {
+    setAnswering(true);
+    return correct({
+      kind: "assign_speakers",
+      voices: together.map(({ voice, person }) => ({ speaker: voice.label!, person_id: person.id })),
+    }).finally(() => setAnswering(false));
+  };
 
   // « Qui parle ? » goes on to the next voice once one is named (or merged).
   const guided = guide
@@ -1133,7 +1174,47 @@ export function SessionPage({
                       target: a.label!,
                     }).catch(() => undefined)
                   }
+                  open={voicesOpen}
+                  onOpenChange={setVoicesOpen}
+                  onAnswer={answerVoice}
+                  answering={answering}
                 />
+                {askOne && (
+                  <span className="cl-voices__ask">
+                    <span className="cl-voices__question">
+                      {askOne.merge
+                        ? `C'est aussi ${askOne.person.name} ?`
+                        : `C'est ${askOne.person.name} ?`}
+                    </span>
+                    <YesNo
+                      name={askOne.person.name}
+                      merge={askOne.merge}
+                      disabled={answering}
+                      onAnswer={(yes) => answerVoice(askOne.voice, yes)}
+                    />
+                  </span>
+                )}
+                {together.length > 1 && (
+                  <span className="cl-voices__ask">
+                    <span className="cl-voices__question">
+                      {whoAsk(together.map((r) => r.person.name))}
+                    </span>
+                    <Button
+                      size="sm"
+                      label="Une par une"
+                      clickAction={() => setVoicesOpen(true)}
+                    />
+                    <Button
+                      size="sm"
+                      variant="primary"
+                      icon={<Check size={15} strokeWidth={2.25} />}
+                      label="Oui"
+                      tooltip="Ces voix prennent ces noms"
+                      isDisabled={answering}
+                      clickAction={() => confirmAll().catch(() => undefined)}
+                    />
+                  </span>
+                )}
                 {view?.voices_problem && (
                   <span className="cl-voices__problem">
                     {view.voices_problem}

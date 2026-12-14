@@ -27,6 +27,7 @@ import type {
 } from "../api.ts";
 import { formatClock, formatDuration, plural } from "../format.ts";
 import { speakerInk } from "../theme/shared.ts";
+import { ProposedFace, YesNo } from "./VoicesMenu.tsx";
 import type {
   PhaseRow,
   PlaceRow,
@@ -36,6 +37,7 @@ import type {
   TurnRow,
 } from "../transcript.ts";
 import {
+  askFor,
   KIND_LABEL,
   putBackVoice,
   isDoubtful,
@@ -58,6 +60,8 @@ export interface Editing {
   setEditingTurn: (turn: number | null) => void;
   /** Opens « Qui parle ? » on this voice (ADR 0090). */
   nameVoice: (label: string) => void;
+  /** No / yes to the voice a line's speaker seems to be (ADR 0057). */
+  answerVoice: (voice: Speaker, yes: boolean) => void;
   /** The space has « Jeu et personnages » (ADR 0091): the chapters say their genre. */
   theatre: boolean;
   selected: ReadonlySet<number>;
@@ -412,6 +416,8 @@ const TurnLine = memo(function TurnLine({
   const isCurrent = currentWord !== null;
   const isSelected = editing.selected.has(turn.index);
   const [giving, setGiving] = useState(false);
+  // A voice recognised: « Marie ? » in her colour, a click asks (ADR 0057).
+  const proposed = askFor(speaker, editing.people, voices);
   const give = (target: string) => {
     setGiving(false);
     void editing
@@ -465,25 +471,58 @@ const TurnLine = memo(function TurnLine({
             width={280}
             padding={1}
             content={
-              <LineVoices
-                voices={voices}
-                speaker={speaker}
-                onGive={give}
-                onRename={() => {
-                  setGiving(false);
-                  if (speaker.label) editing.nameVoice(speaker.label);
-                }}
-              />
+              proposed ? (
+                <div className="cl-lineask">
+                  <ProposedFace speaker={speaker} />
+                  <b className="cl-lineask__question">
+                    {proposed.merge
+                      ? `C'est aussi ${proposed.person.name} ?`
+                      : `C'est ${proposed.person.name} ?`}
+                  </b>
+                  <YesNo
+                    name={proposed.person.name}
+                    merge={proposed.merge}
+                    onAnswer={(yes) => {
+                      setGiving(false);
+                      editing.answerVoice(speaker, yes);
+                    }}
+                  />
+                </div>
+              ) : (
+                <LineVoices
+                  voices={voices}
+                  speaker={speaker}
+                  onGive={give}
+                  onRename={() => {
+                    setGiving(false);
+                    if (speaker.label) editing.nameVoice(speaker.label);
+                  }}
+                />
+              )
             }
           >
             <button
               type="button"
               className="cl-name"
-              data-unnamed={!speaker.named || undefined}
-              style={{ color: inkOf(speaker) }}
-              title="À qui est cette réplique ? (N pour nommer la voix)"
+              data-unnamed={(!speaker.named && !proposed) || undefined}
+              data-proposed={proposed ? true : undefined}
+              style={{
+                color: proposed ? speakerInk(proposed.person.color_slot) : inkOf(speaker),
+              }}
+              title={
+                proposed
+                  ? `C'est ${proposed.person.name} ?`
+                  : "À qui est cette réplique ? (N pour nommer la voix)"
+              }
             >
-              {speaker.name}
+              {proposed ? (
+                <>
+                  {proposed.person.name}
+                  <span className="cl-name__doubt">?</span>
+                </>
+              ) : (
+                speaker.name
+              )}
               {speaker.played_by && (
                 <span className="cl-name__played">
                   {" "}
@@ -510,7 +549,7 @@ const TurnLine = memo(function TurnLine({
               <Pencil size={10} strokeWidth={2.25} aria-hidden />
             </button>
           )}
-          {!speaker.named && speaker.label !== null && (
+          {!speaker.named && !proposed && speaker.label !== null && (
             <button
               type="button"
               className="cl-turn__nommer"
