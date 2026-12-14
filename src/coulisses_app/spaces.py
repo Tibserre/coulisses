@@ -46,6 +46,9 @@ class Space(BaseModel):
     """Read by the assistants' connector (ADR 0065); closed: in no answer of it."""
     connector_names: bool = False
     """The connector passes the names on; closed: « Personne A »… instead, at best."""
+    voice_recognition_offered: bool = False
+    """« Reconnaître ces voix la prochaine fois ? » was shown (or answered): never again in
+    this space. Kept in `app_setting`, under `OFFERED_KEY` and its id."""
 
 
 class Person(BaseModel):
@@ -76,6 +79,12 @@ def _clean(text: str | None, what: str) -> str:
     return value
 
 
+OFFERED_KEY = "voice_recognition_offered:"
+_SPACE = (
+    "SELECT *, EXISTS (SELECT 1 FROM app_setting WHERE key = ? || space.id) AS offered FROM space"
+)
+
+
 def _space(row: sqlite3.Row) -> Space:
     return Space(
         id=row["id"],
@@ -86,6 +95,7 @@ def _space(row: sqlite3.Row) -> Space:
         language=row["language"],
         connector_access=bool(row["connector_access"]),
         connector_names=bool(row["connector_names"]),
+        voice_recognition_offered=bool(row["offered"]),
     )
 
 
@@ -118,14 +128,14 @@ def _entry(row: sqlite3.Row) -> GlossaryEntry:
 def list_spaces(data: DataDir) -> list[Space]:
     conn = connect(data)
     try:
-        rows = conn.execute("SELECT * FROM space ORDER BY archived_at IS NOT NULL, name")
+        rows = conn.execute(f"{_SPACE} ORDER BY archived_at IS NOT NULL, name", (OFFERED_KEY,))
         return [_space(r) for r in rows]
     finally:
         conn.close()
 
 
 def get_space(conn: sqlite3.Connection, space_id: int) -> Space:
-    row = conn.execute("SELECT * FROM space WHERE id = ?", (space_id,)).fetchone()
+    row = conn.execute(f"{_SPACE} WHERE id = ?", (OFFERED_KEY, space_id)).fetchone()
     if row is None:
         raise NotFoundError("Espace introuvable.")
     return _space(row)
@@ -182,8 +192,10 @@ def update_space(
     language: str | None = None,
     connector_access: bool | None = None,
     connector_names: bool | None = None,
+    voice_recognition_offered: bool | None = None,
 ) -> Space:
-    """`language`: checked against the engine's by the caller; its sessions keep theirs."""
+    """`voice_recognition_offered`: only ever set, never taken back. `language`: checked
+    against the engine's by the caller; its sessions keep theirs."""
     conn = connect(data)
     try:
         get_space(conn, space_id)
@@ -199,6 +211,11 @@ def update_space(
                 conn.execute(
                     "UPDATE space SET voice_recognition = ? WHERE id = ?",
                     (int(voice_recognition), space_id),
+                )
+            if voice_recognition_offered:
+                conn.execute(
+                    "INSERT OR IGNORE INTO app_setting (key, value) VALUES (?, '1')",
+                    (f"{OFFERED_KEY}{space_id}",),
                 )
             if theatre is not None:
                 conn.execute("UPDATE space SET theatre = ? WHERE id = ?", (int(theatre), space_id))

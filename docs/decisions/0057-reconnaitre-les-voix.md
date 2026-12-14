@@ -23,6 +23,12 @@ Dans une troupe, ce sont presque toujours les mêmes personnes : nommer chaque v
 - **Une empreinte illisible** (fichier modifié ou supprimé dans le Finder) n'empêche jamais la relecture. La séance concernée ne compte pas, et « À nommer » dit lesquelles n'ont pas pu être lues (`voices_problem`, P8).
 - **Mode développeur** : la distance de chaque proposition.
 
+## Précisé le 2026-12-14
+Maquettes validées par l'utilisateur, relayées par Design : les voix reconnues se montrent sur la séance.
+- **Tout confirmer en un geste** : `assign_speakers {voices: [...]}` écrit un nommage par voix dans un même lot (`edit.batch`, comme « Tout remplacer »). Un seul Cmd-Z annule le lot, un seul Maj-Cmd-Z le rétablit. Une personne qui a déjà une voix est une fusion, comme un nommage seul. Deux voix du lot pour la même personne aussi : la seconde est fusionnée dans la première.
+- **Les personnes dont la voix est connue** : `GET /api/espaces/{id}/voix-connues` les donne, sans les personnes archivées, avec les séances illisibles (P8). Elles sont recalculées, rien n'est stocké.
+- **« Reconnaître ces voix la prochaine fois ? »** : une carte montrée une seule fois par espace. Qu'elle ait été montrée ou refusée est retenu dans `app_setting` (`voice_recognition_offered:<espace>`), sans migration. Cela ne se défait pas. La reconnaissance reste éteinte par défaut.
+
 ## Conséquences
 - Le calcul se refait à chaque affichage de la vue corrigée : il lit le journal de chaque séance de l'espace et une empreinte par diarisation. C'est quelques millisecondes par séance. Il se mettra en cache si l'usage le demande, sans changer de décision.
 - Le seuil est celui du moteur : à remesurer entre séances réelles de la troupe. Un faux « C'est Marie ? » ne coûte qu'un clic sur la croix, et ne nomme jamais rien.

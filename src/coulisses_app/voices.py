@@ -26,6 +26,7 @@ from coulisses.api import (
     match_voice,
     read_speaker_embeddings,
 )
+from pydantic import BaseModel
 
 from coulisses_app.corrections import (
     AssignSpeaker,
@@ -39,7 +40,8 @@ from coulisses_app.corrections import (
     parse_request,
 )
 from coulisses_app.paths import DataDir
-from coulisses_app.spaces import Person
+from coulisses_app.spaces import Person, get_space
+from coulisses_app.storage.db import connect
 
 log = logging.getLogger(__name__)
 
@@ -151,6 +153,29 @@ def profiles(
             continue
         found = added  # all of a session's voices, or none of them
     return found, problems
+
+
+class KnownVoices(BaseModel):
+    people: list[int]
+    """The people of the space (archived left out) with a voice profile."""
+    problems: list[str]
+    """Sessions whose voices could not be read (P8)."""
+
+
+def known(data: DataDir, space_id: int) -> KnownVoices:
+    conn = connect(data)
+    try:
+        get_space(conn, space_id)
+        found, problems = profiles(data, conn, space_id)
+        active = {
+            r["id"]
+            for r in conn.execute(
+                "SELECT id FROM person WHERE space_id = ? AND archived_at IS NULL", (space_id,)
+            )
+        }
+    finally:
+        conn.close()
+    return KnownVoices(people=sorted(p for p in found if p in active), problems=problems)
 
 
 def propose(
