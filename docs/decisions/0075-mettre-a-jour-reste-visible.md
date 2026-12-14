@@ -1,6 +1,6 @@
 # 0075 — « Mettre à jour » reste dans la colonne tant qu'une version attend
 
-Statut : Acceptée (2026-11-09, demande de l'utilisateur : « J'aimerai que le bouton en bas dans la sidebar, de mise à jour, reste visible tant qu'il y a une maj disponible », puis « Oui, transmets » à la proposition de l'Interface, relayée à Distribution). Remplace, dans l'ADR 0051, la règle « `ready` repasse à faux une fois la fenêtre de Sparkle vue ».
+Statut : Acceptée (2026-11-09, demande de l'utilisateur : « J'aimerai que le bouton en bas dans la sidebar, de mise à jour, reste visible tant qu'il y a une maj disponible », puis « Oui, transmets » à la proposition de l'Interface, relayée à Distribution). Remplace, dans l'ADR 0051, la règle « `ready` repasse à faux une fois la fenêtre de Sparkle vue ». Place du bouton précisée par 0051 le 2026-12-14 : pastille « Mise à jour » dans la barre du haut.
 
 ## Contexte
 - L'ADR 0051 retire « Mettre à jour » de la colonne dès que la fenêtre de Sparkle est vue, quel que soit le choix : installer, ignorer ou « Plus tard ».
