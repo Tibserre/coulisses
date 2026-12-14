@@ -43,7 +43,7 @@ import {
 } from "./library.ts";
 import { ProgressBar } from "@astryxdesign/core/ProgressBar";
 import { ActionsPage } from "./pages/ActionsPage.tsx";
-import { HomePage } from "./pages/HomePage.tsx";
+import { HomeNotices, HomePage } from "./pages/HomePage.tsx";
 import { RecordingPage } from "./pages/RecordingPage.tsx";
 import { SessionPage } from "./pages/SessionPage.tsx";
 import { SettingsPage } from "./pages/SettingsPage.tsx";
@@ -209,6 +209,12 @@ function Shell({ route }: { route: Route }) {
     rememberColumn(followed);
   }, [followed]);
   const shownSpace = columnSpace(spaces, latestFirst(sessions ?? []), followed, chosenColumn);
+  // No home page (ADR 0106): one lands on the page of the space the column shows; the home
+  // page stays only while there is no space at all.
+  useEffect(() => {
+    if (route.page === "home" && shownSpace != null)
+      window.location.replace(`#/espaces/${shownSpace}`);
+  }, [route.page, shownSpace]);
   /** A recording started in one gesture (« Nouvelle note », ⌘N, « Lancer un enregistrement » under a space's « + »; spec
    *  §7.11): online or hybrid by default (the microphone and the computer's sound), the
    *  default microphone, nobody checked yet. Where it goes, who was there, the computer's
@@ -422,7 +428,7 @@ function Shell({ route }: { route: Route }) {
           variant="ghost"
           onClick={toggleSidebar}
         />
-        <a className="cl-brand" href="#/" aria-label="Coulisses, accueil">
+        <a className="cl-brand" href="#/" aria-label="Coulisses, page de l’espace">
           <AudioLines
             size={20}
             strokeWidth={1.75}
@@ -555,7 +561,13 @@ function Shell({ route }: { route: Route }) {
                 spaces={spaces}
               />
             ) : route.page === "space" ? (
-              <SpacePage id={route.id} onChanged={refresh} />
+              <>
+                {/* Where one lands (ADR 0106): what needs attention first. */}
+                <div className="cl-notices">
+                  <HomeNotices info={info} error={error} />
+                </div>
+                <SpacePage id={route.id} onChanged={refresh} />
+              </>
             ) : route.page === "recording" ? (
               <RecordingPage
                 spaces={spaces}
@@ -579,7 +591,7 @@ function Shell({ route }: { route: Route }) {
                     : undefined;
                 })()}
               />
-            ) : (
+            ) : shownSpace != null ? null /* on its way to the page of the space (ADR 0106) */ : (
               <HomePage
                 sessions={sessions}
                 spaces={spaces}

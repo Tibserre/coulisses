@@ -189,7 +189,7 @@ export function columnSpace(
 }
 
 /** Where « Nouvelle note » records off a session (ADR 0106): the space the column shows,
- *  if open; else where the home page's button would. */
+ *  if open; else the space chosen last, the latest session's, or the first open one. */
 export function noteSpace(
   spaces: Pick<Space, "id" | "archived">[],
   latestFirst: Pick<Session, "space_id">[],

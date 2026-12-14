@@ -30,6 +30,44 @@ function backgroundErrors(info: AppInfo): [string, string, string | null][] {
   return all.filter((e): e is [string, string, string | null] => e[1] !== null);
 }
 
+/** What needs attention, said where one lands (ADR 0106: the page of the space shown, or
+ *  this page when there is no space yet): the service, its background errors, what to
+ *  check since the last launch, a deletion left incomplete, the purges coming. */
+export function HomeNotices({ info, error }: { info: AppInfo | null; error: string | null }) {
+  const dev = useDevMode();
+  // Left by a session page that just deleted its session (what stayed on the disk).
+  const [message, setMessage] = useState<string | null>(() => takeMessage());
+  return (
+    <>
+        {error && <Banner status="error" title="Le service ne répond pas" description={error} />}
+        {info &&
+          backgroundErrors(info).map(([title, said, detail]) => (
+            <Banner
+              key={title}
+              status="error"
+              title={title}
+              description={dev && detail ? `${said} (${detail})` : said}
+            />
+          ))}
+        {message && (
+          <Banner status="warning" title="Suppression incomplète" description={message} isDismissable onDismiss={() => setMessage(null)} />
+        )}
+        {info && info.recovery_problems.length > 0 && (
+          <Banner status="warning" title="À vérifier depuis le dernier lancement" collapsible={false}>
+            <ul className="cl-list">
+              {info.recovery_problems.map((p) => (
+                <li key={p}>
+                  <Text>{p}</Text>
+                </li>
+              ))}
+            </ul>
+          </Banner>
+        )}
+        <PurgeBanner />
+    </>
+  );
+}
+
 export function HomePage({
   sessions,
   spaces,
@@ -50,9 +88,6 @@ export function HomePage({
   /** The Finder's window; the file chosen is sent into this space at once. */
   onImport: (spaceId: number | null) => void;
 }) {
-  const dev = useDevMode();
-  // Left by a session page that just deleted its session (what stayed on the disk).
-  const [message, setMessage] = useState<string | null>(() => takeMessage());
   const sorted = [...(sessions ?? [])].sort((a, b) => b.recorded_at.localeCompare(a.recorded_at));
   // What is going on first; then the latest.
   const busy = (s: Session) =>
@@ -67,31 +102,7 @@ export function HomePage({
 
   return (
     <main className="cl-home">
-      {error && <Banner status="error" title="Le service ne répond pas" description={error} />}
-      {info &&
-        backgroundErrors(info).map(([title, said, detail]) => (
-          <Banner
-            key={title}
-            status="error"
-            title={title}
-            description={dev && detail ? `${said} (${detail})` : said}
-          />
-        ))}
-      {message && (
-        <Banner status="warning" title="Suppression incomplète" description={message} isDismissable onDismiss={() => setMessage(null)} />
-      )}
-      {info && info.recovery_problems.length > 0 && (
-        <Banner status="warning" title="À vérifier depuis le dernier lancement" collapsible={false}>
-          <ul className="cl-list">
-            {info.recovery_problems.map((p) => (
-              <li key={p}>
-                <Text>{p}</Text>
-              </li>
-            ))}
-          </ul>
-        </Banner>
-      )}
-      <PurgeBanner />
+      <HomeNotices info={info} error={error} />
 
       <section className="cl-start" aria-label="Commencer une séance">
         {recording ? (
