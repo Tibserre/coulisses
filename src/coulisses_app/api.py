@@ -43,6 +43,7 @@ from coulisses_app import (
     corrections,
     engine_models,
     exports,
+    glossary_lists,
     jobs,
     languages,
     lossless,
@@ -378,6 +379,22 @@ class ProjectRequest(BaseModel):
 class SessionProjectRequest(BaseModel):
     projet: int | None
     """None: no project."""
+
+
+class SessionsProjectRequest(BaseModel):
+    seances: list[str] = Field(min_length=1)
+    projet: int | None
+    """None: no project."""
+
+
+class TermsRequest(BaseModel):
+    texte: str
+    """Terms separated by commas or line breaks."""
+
+
+class UndoTermsRequest(BaseModel):
+    entrees: list[spaces.GlossaryEntry] = Field(min_length=1)
+    """The entries the addition returned, as they were."""
 
 
 class ExportFolderRequest(BaseModel):
@@ -1418,6 +1435,53 @@ def create_app(
             variants=demande.variants,
         )
 
+    @app.post("/api/espaces/{space_id}/glossaire/lot/apercu")
+    def preview_terms(space_id: int, demande: TermsRequest) -> glossary_lists.Preview:
+        """Typed or pasted terms: those already there are shown apart."""
+        return glossary_lists.preview(data, space_id, glossary_lists.from_text(demande.texte))
+
+    @app.post("/api/espaces/{space_id}/glossaire/lot", status_code=201)
+    def add_terms(space_id: int, demande: TermsRequest) -> glossary_lists.Added:
+        return glossary_lists.add(data, space_id, glossary_lists.from_text(demande.texte))
+
+    async def _read_list(
+        fichier: UploadFile,
+    ) -> tuple[list[glossary_lists.Line], list[glossary_lists.Unreadable]]:
+        name = (fichier.filename or "").lower()
+        if not name.endswith(".csv"):
+            # shortcut: .xlsx waits for the user's choice of a reader (new dependency).
+            raise HTTPException(status_code=422, detail="Coulisses lit les fichiers CSV.")
+        raw = await fichier.read(glossary_lists.MAX_FILE_BYTES + 1)
+        return glossary_lists.from_csv(raw)
+
+    @app.post("/api/espaces/{space_id}/glossaire/import/apercu")
+    async def preview_list(
+        space_id: int, fichier: Annotated[UploadFile, File()]
+    ) -> glossary_lists.Preview:
+        """« À ajouter », « Déjà là », « Illisibles », before anything is added."""
+        lines, unreadable = await _read_list(fichier)
+        return glossary_lists.preview(data, space_id, lines, unreadable)
+
+    @app.post("/api/espaces/{space_id}/glossaire/import", status_code=201)
+    async def import_list(
+        space_id: int, fichier: Annotated[UploadFile, File()]
+    ) -> glossary_lists.Added:
+        lines, unreadable = await _read_list(fichier)
+        return glossary_lists.add(data, space_id, lines, unreadable)
+
+    @app.post("/api/espaces/{space_id}/glossaire/annuler-ajout", status_code=204)
+    def undo_terms(space_id: int, demande: UndoTermsRequest) -> None:
+        """« Annuler » after an addition: the terms it added go."""
+        glossary_lists.undo_add(data, space_id, demande.entrees)
+
+    @app.get("/api/glossaire/modele.csv")
+    def glossary_template() -> Response:
+        return Response(
+            content=glossary_lists.TEMPLATE_CSV.encode("utf-8-sig"),
+            media_type="text/csv; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="glossaire-modele.csv"'},
+        )
+
     @app.patch("/api/glossaire/{entry_id}")
     def update_entry(entry_id: int, demande: GlossaryRequest) -> spaces.GlossaryEntry:
         return spaces.update_entry(
@@ -1474,6 +1538,12 @@ def create_app(
         session = sessions.get_session(data, session_id)
         assert session is not None
         return session
+
+    @app.put("/api/seances/projet")
+    def set_sessions_project(demande: SessionsProjectRequest) -> list[sessions.Session]:
+        """« Déplacer vers… » several sessions at once."""
+        projects.set_sessions_project(data, demande.seances, demande.projet)
+        return [s for s in sessions.list_sessions(data) if s.id in set(demande.seances)]
 
     @app.get("/api/recherche")
     def search_sessions(q: str = "") -> search.Results:

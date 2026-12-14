@@ -101,7 +101,7 @@ def _person(row: sqlite3.Row) -> Person:
     )
 
 
-def _entry(row: sqlite3.Row) -> GlossaryEntry:
+def entry_of(row: sqlite3.Row) -> GlossaryEntry:
     return GlossaryEntry(
         id=row["id"],
         space_id=row["space_id"],
@@ -336,7 +336,7 @@ def list_glossary(data: DataDir, space_id: int) -> list[GlossaryEntry]:
             " ORDER BY archived_at IS NOT NULL, term COLLATE NOCASE",
             (space_id,),
         )
-        return [_entry(r) for r in rows]
+        return [entry_of(r) for r in rows]
     finally:
         conn.close()
 
@@ -367,7 +367,7 @@ def add_entry(
         row = conn.execute(
             "SELECT * FROM glossary_entry WHERE id = ?", (cursor.lastrowid,)
         ).fetchone()
-        return _entry(row)
+        return entry_of(row)
     finally:
         conn.close()
 
@@ -410,7 +410,7 @@ def update_entry(
                     (now_iso() if archived else None, entry_id),
                 )
         row = conn.execute("SELECT * FROM glossary_entry WHERE id = ?", (entry_id,)).fetchone()
-        return _entry(row)
+        return entry_of(row)
     finally:
         conn.close()
 
