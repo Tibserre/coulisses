@@ -2753,8 +2753,6 @@ a.cl-iconbtn {
 
 .cl-sidebar__bottom {
   margin-top: auto;
-  display: flex;
-  gap: 6px;
   padding: var(--spacing-2) 4px 0;
 }
 
@@ -3078,30 +3076,27 @@ a.cl-iconbtn {
   color: var(--color-text-primary);
 }
 
-/* « Réglages », round, its name in a tooltip (ADR 0106). */
-.cl-round {
-  position: relative;
-  width: 38px;
-  height: 38px;
+/* « Réglages », written, alone at the bottom (ADR 0106). */
+.cl-setr {
   display: flex;
   align-items: center;
-  justify-content: center;
-  border-radius: 50%;
+  gap: 10px;
+  height: 36px;
+  padding: 0 8px;
+  border-radius: 8px;
   color: color-mix(in srgb, var(--color-text-primary) 75%, transparent);
+  text-decoration: none;
 }
 
-.cl-round:hover,
-.cl-round:focus-visible,
-.cl-round[aria-current="page"] {
+.cl-setr:hover,
+.cl-setr:focus-visible,
+.cl-setr[aria-current="page"] {
   background: color-mix(in srgb, var(--color-text-primary) 8%, transparent);
   color: var(--color-text-primary);
 }
 
-.cl-round .cl-sidebar__dot {
-  position: absolute;
-  top: 6px;
-  right: 6px;
-  margin: 0;
+.cl-setr .cl-sidebar__dot {
+  margin-left: auto;
 }
 
 .cl-tree__row {

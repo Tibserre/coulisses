@@ -43,7 +43,7 @@ function readFolded(): Set<string> {
 
 /** The side column (ADR 0106): one space at a time, the one looked at. Its name heads it
  *  (the list of the others behind it), its faces open its page; then its projects as
- *  groups, « Sans projet », « Ajouter », and « Réglages », round, at the bottom. A session
+ *  groups, « Sans projet », « Ajouter », and « Réglages » at the bottom. A session
  *  is dragged onto a project (or « Sans projet ») to move it. Folding is remembered. */
 export function Sidebar({
   node,
@@ -217,26 +217,26 @@ export function Sidebar({
         </button>
       )}
       <div className="cl-sidebar__bottom">
-        <RoundLink
+        <a
+          className="cl-setr"
           href="#/reglages"
-          label={stepsLeft > 0 ? "Réglages : une mise à jour demande un geste sur ce Mac" : "Réglages"}
-          on={current.page === "settings" || current.page === "actions"}
+          aria-current={current.page === "settings" || current.page === "actions" ? "page" : undefined}
         >
-          <Settings size={18} strokeWidth={1.75} aria-hidden />
-          {stepsLeft > 0 && <span className="cl-tree__dot cl-sidebar__dot" data-dot="steps" aria-hidden />}
-        </RoundLink>
+          <Settings size={17} strokeWidth={1.75} aria-hidden />
+          Réglages
+          {stepsLeft > 0 && (
+            <Tooltip content="Une mise à jour demande un geste sur ce Mac">
+              <span
+                className="cl-tree__dot cl-sidebar__dot"
+                data-dot="steps"
+                role="img"
+                aria-label="Une mise à jour demande un geste sur ce Mac"
+              />
+            </Tooltip>
+          )}
+        </a>
       </div>
     </nav>
-  );
-}
-
-function RoundLink({ href, label, on, children }: { href: string; label: string; on: boolean; children: ReactNode }) {
-  return (
-    <Tooltip content={label} placement="above">
-      <a className="cl-round" href={href} aria-label={label} aria-current={on ? "page" : undefined}>
-        {children}
-      </a>
-    </Tooltip>
   );
 }
 
