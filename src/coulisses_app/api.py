@@ -389,6 +389,12 @@ class SessionProjectRequest(BaseModel):
     """None: no project."""
 
 
+class ListedSession(sessions.Session):
+    processing_stages: list[StageView] | None = None
+    """The stages of the processing under way, as on the session page; None when nothing
+    runs. Only what the engine publishes, nothing estimated (P8)."""
+
+
 class ExportFolderRequest(BaseModel):
     dossier: str | None
 
@@ -781,8 +787,18 @@ def create_app(
         )
 
     @app.get("/api/seances")
-    def list_sessions() -> list[sessions.Session]:
-        return sessions.list_sessions(data)
+    def list_sessions() -> list[ListedSession]:
+        """`processing_stages`: only for a session whose processing runs, read like the
+        session page's, so that the list and the page show the same progress."""
+        return [
+            ListedSession(
+                **s.model_dump(),
+                processing_stages=stage_views(data, chain, s.id)
+                if s.processing_started_at is not None
+                else None,
+            )
+            for s in sessions.list_sessions(data)
+        ]
 
     @app.post("/api/seances", status_code=201)
     def import_session(

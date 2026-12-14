@@ -50,3 +50,18 @@ def test_only_a_running_processing_says_when_it_started(
     claim(data)  # « Reprendre »: taken again
     again = started(client, session_id)
     assert again is not None and again > "2000-01-01T00:00:00Z"
+
+
+def test_the_list_gives_the_stages_of_a_processing_under_way(
+    client: TestClient, data: DataDir, recording: Path
+) -> None:
+    session_id = import_(client, recording)
+
+    def listed() -> dict[str, object]:
+        return next(s for s in client.get("/api/seances").json() if s["id"] == session_id)
+
+    assert listed()["processing_stages"] is None  # in the queue: nothing runs
+    claim(data)
+    stages = listed()["processing_stages"]
+    page = client.get(f"/api/seances/{session_id}").json()["stages"]
+    assert stages == page  # the same reading as the session page
