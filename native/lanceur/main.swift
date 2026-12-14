@@ -219,8 +219,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
         shownOnce = true
         if updatesDeferred {
             updatesDeferred = false
-            startUpdates()
+            startUpdates()  // its long-waiting check included
             buildMenu()
+        } else {
+            showIfWaitingLong()  // skipped while hidden at launch
         }
         reminderWithdrawnUnlessShown()
     }
@@ -1237,6 +1239,31 @@ extension AppDelegate {
             else { return }
             updates = SPUStandardUpdaterController(
                 startingUpdater: true, updaterDelegate: self, userDriverDelegate: self)
+            // After the service had time to answer whether it records or processes.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 5) { [weak self] in self?.showIfWaitingLong() }
+        }
+
+        /// A version waiting since 7 days, or 7 days after « Me le rappeler plus tard »: at
+        /// launch, Sparkle's window opens by itself, even when the page shows its reminder, never
+        /// during a recording or a processing (ADR 0101). Only after the consent to look alone.
+        func waitedLong() -> Bool {
+            guard updates?.updater.automaticallyChecksForUpdates == true, let due = Waiting.due else { return false }
+            return due <= Date()
+        }
+
+        func showIfWaitingLong() {
+            let current = settings["CFBundleShortVersionString"] as? String ?? ""
+            if let waiting = Waiting.version, current.compare(waiting, options: .numeric) != .orderedAscending {
+                Waiting.clear()  // installed meanwhile
+            }
+            guard waitedLong() else { return }
+            // Checked again when shown: consent withdrawn or version skipped meanwhile; woken by
+            // an assistant, kept for when the window shows (windowShown).
+            let show = { [weak self] in
+                guard let self, !self.quitting, !self.hiddenForConnector, self.waitedLong() else { return }
+                self.updates?.checkForUpdates(nil)
+            }
+            if busyNow() == nil { show() } else { waitUntilIdle(then: show) }
         }
 
         func updatesMenuItem() -> NSMenuItem? {
@@ -1303,12 +1330,15 @@ extension AppDelegate {
         /// The updates' part of what the page reads (web/src/appBridge.ts).
         func updatesBridgeState() -> [String: Any]? {
             guard let updater = updates?.updater else { return nil }
-            return [
+            var state: [String: Any] = [
                 "ready": updateReady,
                 "automatic": updater.automaticallyChecksForUpdates,
                 "lastCheck": updater.lastUpdateCheckDate.map { ISO8601DateFormatter().string(from: $0) }
                     ?? NSNull(),
             ]
+            // The version waiting: the page's card shows once per version.
+            if updateReady, let version = Waiting.version { state["version"] = version }
+            return state
         }
 
         func refreshUpdatesState() { refreshBridge() }
@@ -1328,6 +1358,7 @@ extension AppDelegate {
             _ handleShowingUpdate: Bool, forUpdate update: SUAppcastItem, state: SPUUserUpdateState
         ) {
             installChosen = false
+            Waiting.found(update.displayVersionString)
             guard !handleShowingUpdate else { return }
             updateReady = true
             remindedLater = false
@@ -1343,6 +1374,8 @@ extension AppDelegate {
         ) {
             updateReady = choice == .dismiss
             remindedLater = choice == .dismiss
+            // An install that aborts leaves it waiting; one that succeeds is cleared at launch.
+            if choice == .dismiss { Waiting.remindLater() } else if choice == .skip { Waiting.clear() }
             installChosen = choice == .install
             refreshUpdatesState()
         }
@@ -1350,6 +1383,7 @@ extension AppDelegate {
         /// A check that finds nothing new (the version was installed meanwhile, or withdrawn
         /// from the appcast): nothing left to remind.
         func updaterDidNotFindUpdate(_ updater: SPUUpdater) {
+            Waiting.clear()
             updateReady = false
             remindedLater = false
             installChosen = false
@@ -1448,6 +1482,35 @@ extension AppDelegate {
             refreshUpdatesState()
         }
     }
+    /// Which version waits, since when, and when « Plus tard » brings it back (ADR 0101), kept
+    /// across launches.
+    enum Waiting {
+        static let delay: TimeInterval = 7 * 24 * 3600
+        static let defaults = UserDefaults.standard
+        static var version: String? { defaults.string(forKey: "versionEnAttente") }
+
+        /// When its window opens by itself: 7 days after it was first found, or after « Plus tard ».
+        static var due: Date? {
+            guard version != nil, let since = defaults.object(forKey: "versionEnAttenteDepuis") as? Date
+            else { return nil }
+            return defaults.object(forKey: "versionRappelee") as? Date ?? since.addingTimeInterval(delay)
+        }
+
+        static func found(_ found: String) {
+            guard found != version else { return }
+            defaults.set(found, forKey: "versionEnAttente")
+            defaults.set(Date(), forKey: "versionEnAttenteDepuis")
+            defaults.removeObject(forKey: "versionRappelee")
+        }
+
+        static func remindLater() { defaults.set(Date().addingTimeInterval(delay), forKey: "versionRappelee") }
+
+        static func clear() {
+            for key in ["versionEnAttente", "versionEnAttenteDepuis", "versionRappelee"] {
+                defaults.removeObject(forKey: key)
+            }
+        }
+    }
 #else
     extension AppDelegate {
         func startUpdates() {}
@@ -1458,6 +1521,7 @@ extension AppDelegate {
         func forgetReminder() {}
         func reminderWithdrawn() {}
         func reminderWithdrawnUnlessShown() {}
+        func showIfWaitingLong() {}
         func pageChanged() {}
     }
 #endif
