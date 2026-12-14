@@ -7,11 +7,13 @@ A term already in the space's glossary is recognised without case or accents
 from __future__ import annotations
 
 import csv
+import datetime
 import io
 import json
 import sqlite3
 import unicodedata
 
+import openpyxl
 from pydantic import BaseModel
 
 from coulisses_app.paths import DataDir
@@ -20,6 +22,9 @@ from coulisses_app.storage.db import connect, now_iso
 
 MAX_FILE_BYTES = 5 * 1024 * 1024
 """shortcut: 5 Mo, the example of the mock-ups; to set once the user decides."""
+
+MAX_ROWS = 50_000
+"""shortcut: a guard against a small file that unpacks huge; far above any glossary."""
 
 TEMPLATE_CSV = (
     "Terme;Graphies fautives\nAliénor;Aliénore, Alienor\ncaucus;\nMme Loyal;Madame Loyale\n"
@@ -112,13 +117,82 @@ def from_csv(raw: bytes) -> tuple[list[Line], list[Unreadable]]:
     text = _decode(raw)
     # Wrong spellings are comma-separated: a « ; » or a tab anywhere is the columns'.
     delimiter = ";" if ";" in text else "\t" if "\t" in text else ","
-    lines: list[Line] = []
-    unreadable: list[Unreadable] = []
     csv.field_size_limit(MAX_FILE_BYTES)
     try:
         rows = list(csv.reader(io.StringIO(text), delimiter=delimiter))
     except csv.Error as exc:
         raise SpaceError("Ce fichier n'est pas un CSV lisible.") from exc
+    return _read_rows(rows, delimiter)
+
+
+def from_xlsx(raw: bytes) -> tuple[list[Line], list[Unreadable]]:
+    """The first sheet of an Excel file, laid out as the CSV."""
+    if len(raw) > MAX_FILE_BYTES:
+        raise SpaceError("Fichier trop gros : 5 Mo au plus.")
+    try:
+        values = openpyxl.load_workbook(io.BytesIO(raw), read_only=True, data_only=True)
+        formulas = openpyxl.load_workbook(io.BytesIO(raw), read_only=True, data_only=False)
+    except Exception as exc:  # openpyxl raises many kinds on a damaged or foreign file
+        raise SpaceError("Ce fichier n'est pas un fichier Excel lisible.") from exc
+    try:
+        for other in values.worksheets[1:]:
+            if any(any(v is not None for v in row) for row in other.iter_rows(values_only=True)):
+                raise SpaceError(
+                    f"Ce classeur a des termes sur plusieurs feuilles (« {other.title} ») :"
+                    " seule la première est lue. Rassemblez-les sur une seule feuille."
+                )
+        rows: list[list[str]] = []
+        unreadable: list[Unreadable] = []
+        pairs = zip(
+            values.worksheets[0].iter_rows(values_only=True),
+            formulas.worksheets[0].iter_rows(values_only=True),
+            strict=False,
+        )
+        for number, (shown, written) in enumerate(pairs, start=1):
+            if number > MAX_ROWS:
+                raise SpaceError(f"Trop de lignes : {MAX_ROWS} au plus.")
+            problem = _cell_problem(shown, written)
+            if problem is not None:
+                unreadable.append(Unreadable(line=number, missing=problem[0], content=problem[1]))
+                rows.append([])  # keeps the numbering; shown above, not read
+            else:
+                rows.append(["" if v is None else str(v) for v in shown])
+    finally:
+        values.close()
+        formulas.close()
+    lines, others = _read_rows(rows, " | ")
+    return lines, sorted([*unreadable, *others], key=lambda u: u.line)
+
+
+def _cell_problem(shown: tuple[object, ...], written: tuple[object, ...]) -> tuple[str, str] | None:
+    """A cell whose value is not what Excel shows: a formula never computed, a date."""
+    for value, formula in zip(shown, written, strict=False):
+        if value is None and formula is not None:
+            # A plain formula is text; an array formula an object holding its text.
+            return "Formule sans résultat", str(getattr(formula, "text", formula))
+        if isinstance(value, datetime.date | datetime.time | datetime.timedelta):
+            return "Date", str(value)
+        if value is not None and (isinstance(value, bool) or not isinstance(value, str | int)):
+            # A percentage, a decimal, a yes/no: Excel shows it otherwise than it is stored.
+            return "Pas du texte", str(value)
+    return None
+
+
+def template_xlsx() -> bytes:
+    """The template offered by « Modèle Excel », made by the app (P1)."""
+    book = openpyxl.Workbook()
+    sheet = book.active
+    assert sheet is not None
+    for row in csv.reader(io.StringIO(TEMPLATE_CSV), delimiter=";"):
+        sheet.append(row)
+    out = io.BytesIO()
+    book.save(out)
+    return out.getvalue()
+
+
+def _read_rows(rows: list[list[str]], joiner: str) -> tuple[list[Line], list[Unreadable]]:
+    lines: list[Line] = []
+    unreadable: list[Unreadable] = []
     for number, row in enumerate(rows, start=1):
         cells = [c.strip() for c in row]
         if not any(cells):
@@ -128,14 +202,14 @@ def from_csv(raw: bytes) -> tuple[list[Line], list[Unreadable]]:
         term = cells[0]
         variants = _variants(cells[1]) if len(cells) > 1 else []
         if any(cells[2:]):
-            content = delimiter.join(cells)
+            content = joiner.join(c for c in cells if c)
             unreadable.append(Unreadable(line=number, missing="Colonne en trop", content=content))
         elif not term:
             unreadable.append(
                 Unreadable(line=number, missing="Pas de terme", content=", ".join(variants))
             )
-        elif term.upper() in EXCEL_ERRORS:
-            unreadable.append(Unreadable(line=number, missing="Cellule en erreur", content=term))
+        elif bad := next((c for c in cells[:2] if c.upper() in EXCEL_ERRORS), None):
+            unreadable.append(Unreadable(line=number, missing="Cellule en erreur", content=bad))
         else:
             lines.append(Line(term=term, variants=variants, line=number))
     return lines, unreadable

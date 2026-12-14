@@ -1448,11 +1448,19 @@ def create_app(
         fichier: UploadFile,
     ) -> tuple[list[glossary_lists.Line], list[glossary_lists.Unreadable]]:
         name = (fichier.filename or "").lower()
-        if not name.endswith(".csv"):
-            # shortcut: .xlsx waits for the user's choice of a reader (new dependency).
-            raise HTTPException(status_code=422, detail="Coulisses lit les fichiers CSV.")
+        read = (
+            glossary_lists.from_csv
+            if name.endswith(".csv")
+            else glossary_lists.from_xlsx
+            if name.endswith(".xlsx")
+            else None
+        )
+        if read is None:
+            raise HTTPException(
+                status_code=422, detail="Coulisses lit les fichiers Excel (.xlsx) et CSV."
+            )
         raw = await fichier.read(glossary_lists.MAX_FILE_BYTES + 1)
-        return glossary_lists.from_csv(raw)
+        return read(raw)
 
     @app.post("/api/espaces/{space_id}/glossaire/import/apercu")
     async def preview_list(
@@ -1480,6 +1488,14 @@ def create_app(
             content=glossary_lists.TEMPLATE_CSV.encode("utf-8-sig"),
             media_type="text/csv; charset=utf-8",
             headers={"Content-Disposition": 'attachment; filename="glossaire-modele.csv"'},
+        )
+
+    @app.get("/api/glossaire/modele.xlsx")
+    def glossary_template_xlsx() -> Response:
+        return Response(
+            content=glossary_lists.template_xlsx(),
+            media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            headers={"Content-Disposition": 'attachment; filename="glossaire-modele.xlsx"'},
         )
 
     @app.patch("/api/glossaire/{entry_id}")

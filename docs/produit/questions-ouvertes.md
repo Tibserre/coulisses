@@ -5,7 +5,7 @@
 ## À trancher par l'utilisateur
 | # | Question | Quand | Piste |
 |---|---|---|---|
-| G1 | Glossaire importé : lire les fichiers Excel (.xlsx), avec quelle bibliothèque ? Quelle taille au plus pour un fichier ? Un terme déjà là dont le fichier apporte de nouvelles graphies fautives : ignoré ou complété ? Retenir les mots proposés refusés (changement du schéma) ? | Avant l'écran d'import | CSV seul, 5 Mo provisoires, ignoré |
+| G1 | Glossaire importé : quelle taille au plus pour un fichier ? Un terme déjà là dont le fichier apporte de nouvelles graphies fautives : ignoré ou complété ? Retenir les mots proposés refusés (changement du schéma) ? | Avant l'écran d'import | 5 Mo provisoires, ignoré |
 
 ## À trancher par la mesure (banc d'essai)
 | # | Question |

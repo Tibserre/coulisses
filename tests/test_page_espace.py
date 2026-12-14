@@ -8,7 +8,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from coulisses_app.api import create_app
-from coulisses_app.glossary_lists import from_csv, key
+from coulisses_app.glossary_lists import from_csv, from_xlsx, key
 from coulisses_app.paths import DataDir
 from coulisses_app.spaces import SpaceError
 
@@ -198,3 +198,131 @@ def test_a_list_without_header_starting_with_a_bare_term() -> None:
         ("caucus", []),
         ("Cathy", ["Kathy", "Kati"]),
     ]
+
+
+def test_an_excel_list_is_read_like_a_csv(client: TestClient) -> None:
+    import io
+
+    import openpyxl
+
+    space = _space(client)
+    book = openpyxl.Workbook()
+    sheet = book.active
+    assert sheet is not None
+    for row in (
+        ["Terme", "Graphies fautives"],
+        ["Aliénor", "Alienor"],
+        ["Cathy", "Kathy, Kati"],
+        [None, "Katy"],
+        ["#N/A", None],
+        [2024, None],
+    ):
+        sheet.append(row)
+    out = io.BytesIO()
+    book.save(out)
+    files = {"fichier": ("Glossaire.xlsx", out.getvalue(), "application/octet-stream")}
+    preview = client.post(f"/api/espaces/{space}/glossaire/import/apercu", files=files).json()
+    assert [(t["term"], t["variants"]) for t in preview["to_add"]] == [
+        ("Cathy", ["Kathy", "Kati"]),
+        ("2024", []),
+    ]
+    assert [t["term"] for t in preview["already"]] == ["Aliénor"]
+    assert [(u["line"], u["missing"]) for u in preview["unreadable"]] == [
+        (4, "Pas de terme"),
+        (5, "Cellule en erreur"),
+    ]
+
+
+def test_a_damaged_excel_file_is_refused(client: TestClient) -> None:
+    space = _space(client)
+    files = {"fichier": ("Glossaire.xlsx", b"PK pas un classeur", "application/octet-stream")}
+    response = client.post(f"/api/espaces/{space}/glossaire/import/apercu", files=files)
+    assert response.status_code == 422
+    assert "Excel" in response.text
+
+
+def test_the_excel_template_is_served_by_the_app(client: TestClient) -> None:
+    response = client.get("/api/glossaire/modele.xlsx")
+    assert response.status_code == 200
+    lines, unreadable = from_xlsx(response.content)
+    assert [line.term for line in lines] == ["Aliénor", "caucus", "Mme Loyal"]
+    assert not unreadable
+
+
+def _book(*sheets: list[list[object]]) -> bytes:
+    import io
+
+    import openpyxl
+
+    book = openpyxl.Workbook()
+    first = book.active
+    assert first is not None
+    for index, rows in enumerate(sheets):
+        sheet = first if index == 0 else book.create_sheet(f"Feuille {index + 1}")
+        for row in rows:
+            sheet.append(row)
+    out = io.BytesIO()
+    book.save(out)
+    return out.getvalue()
+
+
+def test_formulas_without_result_and_dates_are_unreadable() -> None:
+    import datetime
+
+    lines, unreadable = from_xlsx(
+        _book(
+            [
+                ["Loyal", '="Loyale"'],
+                ['=A1&"e"', None],
+                ["Cathy", "Kathy"],
+                [datetime.date(2024, 1, 2), None],
+                ["Zélie", 0.5],
+                ["Cathy", "#N/A"],
+            ]
+        )
+    )
+    assert [line.term for line in lines] == ["Cathy"]
+    assert [(u.line, u.missing) for u in unreadable] == [
+        (1, "Formule sans résultat"),
+        (2, "Formule sans résultat"),
+        (4, "Date"),
+        (5, "Pas du texte"),
+        (6, "Cellule en erreur"),
+    ]
+
+
+def test_terms_on_a_second_sheet_refuse_the_file() -> None:
+    with pytest.raises(SpaceError, match="Feuille 2"):
+        from_xlsx(_book([["Cathy"]], [["Zélie"]]))
+    lines, _ = from_xlsx(_book([["Cathy"]], []))
+    assert [line.term for line in lines] == ["Cathy"]
+
+
+def test_a_big_excel_file_is_refused() -> None:
+    with pytest.raises(SpaceError, match="5 Mo"):
+        from_xlsx(b"PK" * (3 * 1024 * 1024))
+
+
+def test_an_array_formula_without_result_is_unreadable() -> None:
+    import io
+
+    import openpyxl
+    from openpyxl.worksheet.formula import ArrayFormula
+
+    book = openpyxl.Workbook()
+    sheet = book.active
+    assert sheet is not None
+    sheet["A1"] = ArrayFormula("A1", '=UPPER("x")')
+    out = io.BytesIO()
+    book.save(out)
+    lines, unreadable = from_xlsx(out.getvalue())
+    assert not lines
+    assert [(u.line, u.missing) for u in unreadable] == [(1, "Formule sans résultat")]
+
+
+def test_too_many_rows_refuse_the_file(monkeypatch: pytest.MonkeyPatch) -> None:
+    from coulisses_app import glossary_lists
+
+    monkeypatch.setattr(glossary_lists, "MAX_ROWS", 2)
+    with pytest.raises(SpaceError, match="Trop de lignes"):
+        from_xlsx(_book([["a"], ["b"], ["c"]]))
