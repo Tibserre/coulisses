@@ -32,9 +32,12 @@ import {
   latestFirst,
   onLibraryChanged,
   parseRoute,
+  columnSpace,
+  noteSpace,
+  rememberColumn,
+  rememberedColumn,
   rememberedSpace,
   sessionHref,
-  startSpace,
   type Route,
   type Sending,
 } from "./library.ts";
@@ -190,6 +193,22 @@ function Shell({ route }: { route: Route }) {
     route.page === "session"
       ? sessions?.find((s) => s.id === route.id)
       : undefined;
+  // The column shows one space (ADR 0106): it follows the session or space page opened,
+  // else it keeps the one chosen in its list.
+  const followed =
+    openSession?.space_id ??
+    (route.page === "space"
+      ? route.id
+      : route.page === "recording"
+        ? (sessions?.find((s) => s.id === recording?.session_id)?.space_id ?? null)
+        : null);
+  const [chosenColumn, setChosenColumn] = useState<number | null>(rememberedColumn);
+  useEffect(() => {
+    if (followed == null) return;
+    setChosenColumn(followed);
+    rememberColumn(followed);
+  }, [followed]);
+  const shownSpace = columnSpace(spaces, latestFirst(sessions ?? []), followed, chosenColumn);
   /** A recording started in one gesture (« Nouvelle note », ⌘N, « Lancer un enregistrement » under a space's « + »; spec
    *  §7.11): online or hybrid by default (the microphone and the computer's sound), the
    *  default microphone, nobody checked yet. Where it goes, who was there, the computer's
@@ -249,16 +268,10 @@ function Shell({ route }: { route: Route }) {
         : route.page === "space"
           ? { spaceId: route.id, projectId: null }
           : {
-              spaceId: startSpace(
-                spaces,
-                [...(sessions ?? [])].sort((a, b) =>
-                  b.recorded_at.localeCompare(a.recorded_at),
-                ),
-                rememberedSpace(),
-              ),
+              spaceId: noteSpace(spaces, latestFirst(sessions ?? []), shownSpace, rememberedSpace()),
               projectId: null,
             },
-    [openSession, route, spaces, sessions],
+    [openSession, route, spaces, sessions, shownSpace],
   );
   const askNew = useCallback(() => void startNow(here()), [here, startNow]);
   /** Import in one gesture, as one records (ADR 0069): the file is sent at once, into the
@@ -442,8 +455,12 @@ function Shell({ route }: { route: Route }) {
       <div className="cl-shell__body">
         {sidebar && (
           <Sidebar
-            tree={tree.filter((n) => !n.space.archived)}
-            archived={tree.filter((n) => n.space.archived)}
+            node={tree.find((n) => n.space.id === shownSpace) ?? null}
+            spaces={tree}
+            onShowSpace={(id) => {
+              // The column follows what is open: a space chosen opens its page.
+              window.location.hash = `#/espaces/${id}`;
+            }}
             recordingId={recording?.session_id ?? null}
             stepsLeft={updates.notices.length}
             current={{

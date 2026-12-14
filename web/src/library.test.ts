@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Project, Session, Space } from "./api.ts";
-import { buildTree, parseRoute, sessionDot, sessionHref, sessionName } from "./library.ts";
+import { buildTree, columnSpace, noteSpace, parseRoute, sessionDot, sessionHref, sessionName } from "./library.ts";
 
 const NOW = new Date("2026-10-07T12:00:00Z");
 
@@ -128,4 +128,19 @@ test("an import goes where it was asked, unless that space is archived", async (
     spaceId: 1,
     projectId: null,
   });
+});
+
+test("the column follows what is open, else shows the space it showed last", () => {
+  const spaces = [{ id: 1, archived: false }, { id: 2, archived: true }, { id: 3, archived: false }];
+  assert.equal(columnSpace(spaces, [{ space_id: 3 }], 2, 1), 2);
+  assert.equal(columnSpace(spaces, [{ space_id: 3 }], null, 1), 1);
+  assert.equal(columnSpace(spaces, [{ space_id: 3 }], null, 9), 3);
+  assert.equal(columnSpace([], [], null, null), null);
+});
+
+test("« Nouvelle note » records in the space shown, unless it is archived", () => {
+  const spaces = [{ id: 1, archived: false }, { id: 2, archived: true }, { id: 3, archived: false }];
+  assert.equal(noteSpace(spaces, [{ space_id: 1 }], 3, null), 3);
+  assert.equal(noteSpace(spaces, [{ space_id: 1 }], 2, null), 1);
+  assert.equal(noteSpace(spaces, [{ space_id: 1 }], 2, 3), 3);
 });

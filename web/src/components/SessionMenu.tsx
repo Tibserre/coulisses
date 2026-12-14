@@ -1,17 +1,23 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { AlertDialog } from "@astryxdesign/core/AlertDialog";
 import { MoreMenu } from "@astryxdesign/core/MoreMenu";
 import { api, type Session } from "../api.ts";
-import { libraryChanged } from "../library.ts";
+import { libraryChanged, sessionHref } from "../library.ts";
 import { leaveMessage } from "../retention.ts";
 
 export type Asking = "audio" | "session" | "stop" | null;
+
+type MenuRow = { label: string; items?: { label: string; onClick: () => void }[]; onClick?: () => void };
 
 /** The session's own options (spec §7.10): keep its audio, delete its audio, delete it
  *  entirely (its processing stopped first, ADR 0070), stop its processing. Each is
  *  confirmed, saying what is lost for good. */
 export function SessionMenu({
   session,
+  label = "Options de la séance",
+  icon,
+  lead = [],
+  brief = false,
   onChanged,
   onError,
   onIncomplete,
@@ -22,6 +28,13 @@ export function SessionMenu({
   onRequestRead,
 }: {
   session: Session;
+  label?: string;
+  /** The trigger's icon (the column's are vertical dots). */
+  icon?: ReactNode;
+  /** Rows above the others (the column's « Ranger dans un projet »). */
+  lead?: MenuRow[];
+  /** Only keeping the audio and deleting the session (the column). */
+  brief?: boolean;
   /** A confirmation asked from elsewhere on the page (« Arrêter le traitement »,
    *  « Supprimer la séance… » under a stopped processing): the same windows. */
   request?: Asking;
@@ -65,9 +78,12 @@ export function SessionMenu({
   return (
     <>
       <MoreMenu
-        label="Options de la séance"
+        label={label}
+        icon={icon}
+        size={brief ? "sm" : undefined}
         alignment="end"
         items={[
+          ...lead,
           ...(removed
             ? []
             : [
@@ -80,16 +96,20 @@ export function SessionMenu({
                       onChanged(await api.keepAudio(session.id, !kept)),
                     )(),
                 },
-                {
-                  label: "Supprimer l'audio…",
-                  onClick: () => setAsking("audio"),
-                },
+                ...(brief
+                  ? []
+                  : [
+                      {
+                        label: "Supprimer l'audio…",
+                        onClick: () => setAsking("audio"),
+                      },
+                    ]),
               ]),
           ...(onRerun && !removed
             ? [{ label: "Refaire le traitement…", onClick: onRerun }]
             : []),
           ...(onVersions ? [{ label: "Versions…", onClick: onVersions }] : []),
-          ...(processing
+          ...(processing && !brief
             ? [{ label: "Arrêter le traitement…", onClick: () => setAsking("stop") }]
             : []),
           { type: "divider" as const },
@@ -128,11 +148,15 @@ export function SessionMenu({
         onAction={run(async () => {
           const { problems } = await api.deleteSession(session.id);
           libraryChanged();
-          if (problems.length)
-            leaveMessage(
-              `La séance est supprimée de Coulisses, mais pas entièrement du disque : ${problems.join(" ; ")}.`,
-            );
-          window.location.hash = "#/";
+          const left = problems.length
+            ? `La séance est supprimée de Coulisses, mais pas entièrement du disque : ${problems.join(" ; ")}.`
+            : null;
+          // Away from it only if it was open (deleted from the column, the page stays and
+          // says at once what stayed on the disk).
+          if (window.location.hash.startsWith(sessionHref(session.id))) {
+            if (left) leaveMessage(left);
+            window.location.hash = "#/";
+          } else if (left) onIncomplete(left);
         })}
       />
       <AlertDialog
