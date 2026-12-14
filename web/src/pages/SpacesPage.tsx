@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type DragEvent, type MouseEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type CSSProperties, type DragEvent, type MouseEvent, type ReactNode } from "react";
 import { Banner } from "@astryxdesign/core/Banner";
 import { Button } from "@astryxdesign/core/Button";
 import { Dialog, DialogHeader } from "@astryxdesign/core/Dialog";
@@ -210,6 +210,17 @@ function DetailHead({ space, title, aside }: { space: Space; title: string; asid
   );
 }
 
+/** A place on the 12 columns (« row / column / span rows / span columns »), and what the
+ *  narrower page keeps of it (CSS, container queries): its height in rows, and whether it
+ *  takes the whole width once the tiles go on two columns, then one. */
+function place(area: string, wide?: boolean) {
+  const [, , rows, cols] = area.split("/").map((p) => Number(p.replace("span", "").trim()));
+  return {
+    style: { gridArea: area, "--rows": rows } as CSSProperties,
+    "data-wide": (wide ?? cols >= 8) || undefined,
+  };
+}
+
 /** One tile of the grid: its name (with the round arrow when it opens a page, a click
  *  anywhere else on it too), its count up right, what it holds. `line`: one row. */
 function Tile({
@@ -243,7 +254,7 @@ function Tile({
   return (
     <section
       className={`cl-tile ${className ?? ""}`}
-      style={{ gridArea: area }}
+      {...place(area)}
       aria-label={label}
       data-line={line || undefined}
       data-warm={warm || undefined}
@@ -889,7 +900,7 @@ function GlossaryPage(d: SpaceData) {
     <>
       <DetailHead space={space} title="Glossaire" aside={<span className="cl-bento__count">{glossary ? terms.length : ""}</span>} />
       <div className="cl-bento">
-        <div className="cl-bento__column" style={{ gridArea: "1 / 1 / span 6 / span 8" }}>
+        <div className="cl-bento__column" {...place("1 / 1 / span 6 / span 8", true)}>
           <TermsField space={space} reload={d.reload} onError={d.onError} preview />
           <ul className="cl-termcards" aria-label="Termes">
             {terms.map((e) => (
@@ -1171,7 +1182,7 @@ function ProjectsPage(d: SpaceData) {
     <>
       <DetailHead space={space} title="Projets" aside={<span className="cl-bento__count">{projects.length}</span>} />
       <div className="cl-bento">
-        <div className="cl-bento__column" style={{ gridArea: "1 / 1 / span 6 / span 4" }}>
+        <div className="cl-bento__column" {...place("1 / 1 / span 6 / span 4", true)}>
           {[...projects.map((p): [number | null, string] => [p.id, p.name]), [null, "Sans projet"] as [null, string]].map(([id, label]) => (
             <button
               key={id ?? "none"}
@@ -1190,7 +1201,7 @@ function ProjectsPage(d: SpaceData) {
             <AddRow label="Nouveau projet" placeholder="Nom du projet" onAdd={(n) => attempt(() => api.createProject(space.id, n))} />
           </div>
         </div>
-        <section className="cl-tile" style={{ gridArea: "1 / 5 / span 6 / span 8" }} aria-label={`Les séances de ${name}`}>
+        <section className="cl-tile" {...place("1 / 5 / span 6 / span 8")} aria-label={`Les séances de ${name}`}>
           <div className="cl-tile__head">
             <span className="cl-tile__label">{name}</span>
             {checked.length > 0 ? (
