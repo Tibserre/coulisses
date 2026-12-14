@@ -338,6 +338,9 @@ export interface Space {
   id: number;
   name: string;
   voice_recognition: boolean;
+  /** « Reconnaître ces voix la prochaine fois ? » was answered (yes or no): never again
+   *  for this space (ADR 0103). */
+  voice_recognition_offered: boolean;
   /** « Jeu et personnages » (ADR 0091): Jeu ⇄ Discussion, the chapters' genre, characters. */
   theatre: boolean;
   archived: boolean;
@@ -1367,7 +1370,7 @@ export const api = {
         | "connector_access"
         | "connector_names"
       >
-    >,
+    > & { voice_recognition_offered?: true },
   ) => send<Space>("PATCH", `/api/espaces/${id}`, changes),
   people: (spaceId: number) =>
     getJson<Person[]>(`/api/espaces/${spaceId}/personnes`),

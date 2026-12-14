@@ -16,6 +16,7 @@ import {
   askFor,
   recognised,
   askedTogether,
+  offerDue,
   whoAsk,
   hasVoice,
   whoOrder,
@@ -621,6 +622,19 @@ test("one « Oui » names together neither a merge nor a second voice of a perso
     askedTogether([r("1", cleo), r("2", ana, true), r("3", cleo), r("4", ana)]).map((x) => x.label),
     ["1", "4"],
   );
+});
+
+test("recognising voices is offered after a naming, once, in a space that does not", () => {
+  const off = { voice_recognition: false, voice_recognition_offered: false };
+  const marie = speaker("1", "Marie", { named: true, person_id: 1 });
+  const hamlet = speaker("2", "Hamlet", { named: true, person_id: 1, character: "Hamlet" });
+  assert.equal(offerDue(off, true, false, [marie]), true);
+  assert.equal(offerDue(off, false, false, [marie]), false);
+  assert.equal(offerDue(off, true, true, [marie]), false);
+  assert.equal(offerDue({ ...off, voice_recognition: true }, true, false, [marie]), false);
+  assert.equal(offerDue({ ...off, voice_recognition_offered: true }, true, false, [marie]), false);
+  assert.equal(offerDue(off, true, false, [hamlet]), false);
+  assert.equal(offerDue(undefined, true, false, [marie]), false);
 });
 
 test("the header asks of the voices recognised by their names, each once", () => {

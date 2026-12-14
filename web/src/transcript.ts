@@ -717,6 +717,25 @@ export function askedTogether<T extends { person: Person; merge: boolean }>(aske
   });
 }
 
+/** Whether to offer to recognise voices (ADR 0103): a voice was just named here, outside
+ *  « Qui parle ? », in a space that does not recognise voices and was never asked, and the
+ *  session has a voice named after a person (a character does not count). */
+export function offerDue(
+  space: { voice_recognition: boolean; voice_recognition_offered: boolean } | undefined,
+  namedHere: boolean,
+  guideOpen: boolean,
+  voices: readonly Speaker[],
+): boolean {
+  return (
+    namedHere &&
+    !guideOpen &&
+    !!space &&
+    !space.voice_recognition &&
+    !space.voice_recognition_offered &&
+    voices.some((v) => v.named && v.person_id != null && !v.character)
+  );
+}
+
 /** What the session's header asks of the voices recognised: « Marie, Paul et Léa ? »,
  *  each person once. */
 export function whoAsk(names: readonly string[]): string {

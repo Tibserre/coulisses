@@ -42,6 +42,7 @@ import { ExportButton } from "../components/ExportButton.tsx";
 import { SpeakerFocusBar } from "../components/SpeakerFocus.tsx";
 import { WhoSpeaks } from "../components/WhoSpeaks.tsx";
 import { VoicesMenu, YesNo } from "../components/VoicesMenu.tsx";
+import { VoicesOffer } from "../components/VoicesOffer.tsx";
 import { ProvenanceDialog } from "../components/ProvenanceDialog.tsx";
 import {
   CorrectionsHistory,
@@ -110,6 +111,7 @@ import {
   wordAt,
   recognised,
   askedTogether,
+  offerDue,
   whoAsk,
 } from "../transcript.ts";
 import { finishingOver } from "../processing.ts";
@@ -165,6 +167,9 @@ export function SessionPage({
   const [giving, setGiving] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [voicesOpen, setVoicesOpen] = useState(false);
+  /** A voice was named on this page: in a space that does not recognise voices, the
+   *  offer to turn it on follows (ADR 0103). */
+  const [namedHere, setNamedHere] = useState(false);
   /** An answer to a voice recognised is on its way: no second one meanwhile. */
   const [answering, setAnswering] = useState(false);
   const [menuError, setMenuError] = useState<string | null>(null);
@@ -526,6 +531,8 @@ export function SessionPage({
         const next = await api.addEdit(id, correction, viewRun);
         setView(next);
         setEditError(null);
+        if (correction.kind === "assign_speaker" || correction.kind === "assign_speakers")
+          setNamedHere(true);
         // Naming a voice after a person who already has one merges them: said on screen.
         const last = next.edits.at(-1);
         if (
@@ -869,6 +876,9 @@ export function SessionPage({
   const together = askedTogether(asked);
   // The header asks one voice when it cannot ask several together.
   const askOne = together.length < 2 ? (together[0] ?? asked[0]) : null;
+  // Offered once per space, after a naming, not while « Qui parle ? » is open.
+  const sessionSpace = spaces.find((s) => s.id === spaceId);
+  const offerSpace = offerDue(sessionSpace, namedHere, !!guide, voices) ? sessionSpace : null;
   // « Oui » names them in one batch: all written or none, one Cmd-Z (ADR 0103).
   const confirmAll = () => {
     setAnswering(true);
@@ -1606,6 +1616,13 @@ export function SessionPage({
           onCorrect={correct}
           onAddGuest={editing.addGuest}
           onPeopleChanged={loadPeople}
+        />
+      )}
+      {offerSpace && (
+        <VoicesOffer
+          space={offerSpace}
+          voices={voices.filter((v) => v.named && v.person_id != null && !v.character)}
+          people={people}
         />
       )}
       <ProvenanceDialog
