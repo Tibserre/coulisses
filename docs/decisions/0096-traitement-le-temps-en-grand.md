@@ -32,3 +32,9 @@ Les 10 minutes par heure d'audio ne valent que pour le Mac où elles ont été m
 - Garder les disques, avec un anneau qui tourne au début : l'utilisateur veut l'avancement lisible d'un coup d'œil, et le temps qui reste en premier.
 - Une ligne par étape : deux lignes qui avancent ensemble disent moins bien quand ce sera fini que la plus lente seule.
 - L'heure d'ouverture de la page comme début : fausse dès qu'on revient sur la séance.
+
+## Précisé le 2026-12-15 : la vitesse apprise
+Mesuré en dév : 57 min d'audio traitées en 8 min, annoncées en 57 min. La médiane apprenait des séances de quelques secondes, où le chargement des modèles pèse des centaines de minutes par heure d'audio, et d'anciens modèles gardés sous le même nom de moteur. Désormais :
+- une étape apprend le total de calcul de ses 5 dernières exécutions réussies, rapporté au total de leur audio, et non plus une médiane de rapports ;
+- un audio de moins de 20 min n'apprend rien ; une séance courte est donc estimée au rythme des longues, sans son temps fixe ;
+- seules comptent les exécutions faites par la version du moteur installée. Après une mise à jour du moteur, la page repart de son chiffre par défaut (environ 10 min par heure d'audio), le même pour les deux moteurs, jusqu'au premier traitement d'au moins 20 min.

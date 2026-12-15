@@ -8,8 +8,8 @@ from __future__ import annotations
 
 import logging
 import re
+from importlib.metadata import version
 from pathlib import Path
-from statistics import median
 from typing import Any, cast
 
 from coulisses.api import read_provenance
@@ -140,43 +140,48 @@ def _run(
 
 
 LEARNED_RUNS = 5
-"""The pace of a stage is the median of its latest successful runs on this Mac."""
-_paces: dict[tuple[Path, bool, str], tuple[tuple[int, int | None], dict[str, float]]] = {}
+"""The pace of a stage is learned from its latest successful runs on this Mac."""
+LEARNED_FROM_S = 20 * 60
+"""Shorter audios teach nothing: a stage's fixed cost (loading its model), spread over a few
+seconds, would make hundreds of minutes per hour of audio. shortcut: a short audio is then
+estimated at the long ones' pace, under its fixed cost; learn that cost apart if it shows."""
+_paces: dict[tuple[Path, int, str, bool, str], tuple[tuple[int, int | None], dict[str, float]]] = {}
 
 
 def pace(data: DataDir, *, rerun: bool, profile: str) -> dict[str, float]:
     """Minutes of work per hour of audio, by stage, learned from this Mac's latest successful
-    runs of the same engine (ADR 0100) and sort (a first processing, or a rerun), as their
-    provenance measured them: the median of the latest `LEARNED_RUNS`. A failed run is not
-    counted; a stage never run successfully is absent (the page keeps the engine's published
-    figure). A run never downloads a model (they are fetched apart, on request), so none is
-    skewed by one."""
+    runs of the same engine (ADR 0100), of the engine version installed (its models may have
+    changed under the same name), and of the same sort (a first processing, or a rerun), as
+    their provenance measured them: the work of the latest `LEARNED_RUNS` over their audio,
+    audios shorter than `LEARNED_FROM_S` left out. A failed run is not counted; a stage
+    never run so is absent (the page keeps its own figure). A run never
+    downloads a model (they are fetched apart, on request), so none is skewed by one."""
     where = (
         " FROM run r JOIN job j ON j.id = r.job_id AND j.kind = 'chain'"
         " JOIN session s ON s.id = r.session_id"
         " JOIN audio_source a ON a.session_id = s.id AND a.source_id = s.reference_source_id"
-        " WHERE r.producer = 'engine' AND r.status = 'succeeded' AND a.duration_s > 0"
+        " WHERE r.producer = 'engine' AND r.status = 'succeeded' AND a.duration_s >= ?"
+        " AND r.engine_version = ?"
         " AND (json_extract(j.params, '$.rerun') IS NOT NULL) = ?"
         " AND json_extract(j.params, '$.profile') = ?"
     )
+    args = (LEARNED_FROM_S, version("coulisses"), rerun, profile)
     conn = connect(data)
     try:
         # shortcut: a new, removed or replaced run is seen, not an audio length changed after
         # its processing (written once, when the recording ends); key on it if that changes.
-        count, last = conn.execute(
-            f"SELECT COUNT(*), MAX(r.rowid){where}", (rerun, profile)
-        ).fetchone()
-        kept = _paces.get((data.root, rerun, profile))
+        count, last = conn.execute(f"SELECT COUNT(*), MAX(r.rowid){where}", args).fetchone()
+        kept = _paces.get((data.root, *args))
         if kept is not None and kept[0] == (count, last):
             return kept[1]
         rows = conn.execute(
             f"SELECT r.id, r.session_id, r.stage, a.duration_s{where}"
             " ORDER BY r.created_at DESC, r.rowid DESC",
-            (rerun, profile),
+            args,
         ).fetchall()
     finally:
         conn.close()
-    found: dict[str, list[float]] = {}
+    found: dict[str, list[tuple[float, float]]] = {}
     unread = False
     for row in rows:
         seen = found.setdefault(row["stage"], [])
@@ -192,8 +197,12 @@ def pace(data: DataDir, *, rerun: bool, profile: str) -> dict[str, float]:
             log.warning("pace: the successful run %s has no provenance", row["id"])
             unread = True
         elif prov.duration_s > 0:
-            seen.append(prov.duration_s / 60 / (row["duration_s"] / 3600))
-    learned = {stage: round(median(v), 2) for stage, v in found.items() if v}
+            seen.append((prov.duration_s / 60, row["duration_s"] / 3600))
+    learned = {
+        stage: round(sum(m for m, _ in v) / sum(h for _, h in v), 2)
+        for stage, v in found.items()
+        if v
+    }
     if not unread:  # read again next time: a file may have been unreadable for a moment
-        _paces[(data.root, rerun, profile)] = ((count, last), learned)
+        _paces[(data.root, *args)] = ((count, last), learned)
     return learned

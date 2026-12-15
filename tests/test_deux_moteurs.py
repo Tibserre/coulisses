@@ -327,6 +327,8 @@ def test_each_job_runs_the_chain_of_its_engine_and_each_learns_its_pace(
     assert job is not None
     assert Processor(data, FAKE_CHAIN, chain_for=chain_for).run_job(job).error is None
     assert asked == ["rapide"]
+    # Long enough to teach (`LEARNED_FROM_S`).
+    with_db(data, lambda conn: conn.execute("UPDATE audio_source SET duration_s = 3600"))
     assert processing_times.pace(data, rerun=False, profile="rapide")
     assert processing_times.pace(data, rerun=False, profile="precis") == {}
     assert {r["profile"] for s in processing_times.export(data) for r in s["runs"]} == {"rapide"}
