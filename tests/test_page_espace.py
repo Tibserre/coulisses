@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import unicodedata
 from pathlib import Path
 
 import pytest
@@ -79,7 +80,8 @@ def test_a_csv_list_is_previewed_then_added(client: TestClient) -> None:
     files = {"fichier": ("Glossaire.csv", csv, "text/csv")}
     preview = client.post(f"/api/espaces/{space}/glossaire/import/apercu", files=files).json()
     assert [t["term"] for t in preview["to_add"]] == ["Mme Loyal", "caucus"]
-    assert [t["term"] for t in preview["already"]] == ["Aliénor"]
+    assert [t["term"] for t in preview["to_complete"]] == ["Aliénor"]
+    assert preview["already"] == []
     assert [(u["line"], u["missing"]) for u in preview["unreadable"]] == [
         (4, "Pas de terme"),
         (5, "Cellule en erreur"),
@@ -226,7 +228,8 @@ def test_an_excel_list_is_read_like_a_csv(client: TestClient) -> None:
         ("Cathy", ["Kathy", "Kati"]),
         ("2024", []),
     ]
-    assert [t["term"] for t in preview["already"]] == ["Aliénor"]
+    assert [t["term"] for t in preview["to_complete"]] == ["Aliénor"]
+    assert preview["already"] == []
     assert [(u["line"], u["missing"]) for u in preview["unreadable"]] == [
         (4, "Pas de terme"),
         (5, "Cellule en erreur"),
@@ -326,3 +329,65 @@ def test_too_many_rows_refuse_the_file(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(glossary_lists, "MAX_ROWS", 2)
     with pytest.raises(SpaceError, match="Trop de lignes"):
         from_xlsx(_book([["a"], ["b"], ["c"]]))
+
+
+def test_a_term_already_there_gains_the_new_wrong_spellings_and_undo_takes_only_them(
+    client: TestClient,
+) -> None:
+    space = client.post("/api/espaces", json={"name": "Troupe"}).json()["id"]
+    url = f"/api/espaces/{space}/glossaire"
+    client.post(url, json={"term": "caucus", "variants": ["cocus"]})
+    client.post(url, json={"term": "Aliénor", "category": "lieu"})
+    before = client.get(url).json()
+    csv = (
+        "Terme;Graphies fautives\nCaucus;Cocus, kokus, KOKUS\ncaucus;kokus, cokus\n"
+        "Aliénor;aliénor, Alienor\nfrigo;frigau\ncaucus;cocus\n"
+    )
+    file = {"fichier": ("liste.csv", csv.encode(), "text/csv")}
+    preview = client.post(f"{url}/import/apercu", files=file).json()
+    assert [t["term"] for t in preview["to_add"]] == ["frigo"]
+    assert [(t["term"], t["variants"], t["line"]) for t in preview["to_complete"]] == [
+        ("caucus", ["kokus", "cokus"], 2),
+        ("Aliénor", ["Alienor"], 4),
+    ]
+    assert [t["line"] for t in preview["already"]] == [3, 6]
+    assert client.get(url).json() == before  # nothing done by the preview
+
+    added = client.post(f"{url}/import", files=file).json()
+    glossary = {e["term"]: e for e in client.get(url).json()}
+    assert glossary["caucus"]["variants"] == ["cocus", "kokus", "cokus"]
+    assert glossary["Aliénor"]["variants"] == ["Alienor"]
+    assert glossary["Aliénor"]["category"] == "lieu"
+
+    undo = {"entrees": added["entries"], "completes": added["completed"]}
+    assert client.post(f"{url}/annuler-ajout", json=undo).status_code == 204
+    assert client.get(url).json() == before
+    assert client.post(f"{url}/annuler-ajout", json=undo).status_code == 409
+    assert client.post(f"{url}/annuler-ajout", json={}).status_code == 422
+
+
+def test_undo_takes_nothing_once_a_completed_term_changed(client: TestClient) -> None:
+    space = _space(client)
+    url = f"/api/espaces/{space}/glossaire"
+    file = {"fichier": ("l.csv", "Aliénor;Alienor\nfrigo;\n".encode(), "text/csv")}
+    added = client.post(f"{url}/import", files=file).json()
+    undo = {"entrees": added["entries"], "completes": added["completed"]}
+    forged = [{**added["completed"][0], "added": ["autre"]}]
+    assert client.post(f"{url}/annuler-ajout", json={"completes": forged}).status_code == 409
+
+    entry = added["completed"][0]["entry"]["id"]
+    client.patch(f"/api/glossaire/{entry}", json={"variants": ["Alienor", "Aliénore"]})
+    assert client.post(f"{url}/annuler-ajout", json=undo).status_code == 409
+    kept = {e["term"]: e["variants"] for e in client.get(url).json()}
+    assert kept == {"Aliénor": ["Alienor", "Aliénore"], "frigo": []}
+
+
+def test_accents_encoded_otherwise_are_the_same_spelling(client: TestClient) -> None:
+    space = client.post("/api/espaces", json={"name": "Troupe"}).json()["id"]
+    url = f"/api/espaces/{space}/glossaire"
+    client.post(url, json={"term": "Aliénor", "variants": ["Aliénore"]})
+    csv = unicodedata.normalize("NFD", "Aliénor;Aliénor, Aliénore\n").encode()
+    preview = client.post(
+        f"{url}/import/apercu", files={"fichier": ("l.csv", csv, "text/csv")}
+    ).json()
+    assert preview["to_complete"] == [] and len(preview["already"]) == 1

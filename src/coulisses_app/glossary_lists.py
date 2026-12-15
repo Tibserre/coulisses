@@ -60,15 +60,35 @@ class Unreadable(BaseModel):
     content: str
 
 
+class Completion(BaseModel):
+    """A term already there, to which the list brings wrong spellings it did not have."""
+
+    id: int
+    term: str
+    """As the glossary writes it."""
+    variants: list[str]
+    """The new ones only."""
+    line: int | None = None
+
+
 class Preview(BaseModel):
     to_add: list[Line]
+    to_complete: list[Completion]
     already: list[Line]
-    """Already in the glossary, or twice in the list."""
+    """Already in the glossary with nothing new, or twice in the list."""
     unreadable: list[Unreadable]
+
+
+class Completed(BaseModel):
+    entry: GlossaryEntry
+    """As it is once completed."""
+    added: list[str]
+    """The wrong spellings it gained: what the undo takes back."""
 
 
 class Added(BaseModel):
     entries: list[GlossaryEntry]
+    completed: list[Completed]
     already: list[Line]
     unreadable: list[Unreadable]
 
@@ -77,6 +97,11 @@ def key(term: str) -> str:
     """The same term, whatever its case, accents and spaces."""
     bare = unicodedata.normalize("NFKD", term.casefold())
     return " ".join("".join(c for c in bare if not unicodedata.combining(c)).split())
+
+
+def _spelling(text: str) -> str:
+    """The same spelling, whatever its case and how its accents are encoded."""
+    return unicodedata.normalize("NFC", text).casefold()
 
 
 def _variants(cell: str) -> list[str]:
@@ -215,17 +240,30 @@ def _read_rows(rows: list[list[str]], joiner: str) -> tuple[list[Line], list[Unr
     return lines, unreadable
 
 
+def _entry(conn: sqlite3.Connection, entry_id: int) -> GlossaryEntry:
+    return entry_of(
+        conn.execute("SELECT * FROM glossary_entry WHERE id = ?", (entry_id,)).fetchone()
+    )
+
+
+def _set_variants(conn: sqlite3.Connection, entry_id: int, variants: list[str]) -> None:
+    conn.execute(
+        "UPDATE glossary_entry SET variants = ? WHERE id = ?",
+        (json.dumps(variants, ensure_ascii=False), entry_id),
+    )
+
+
 def _sort(
     conn: sqlite3.Connection, space_id: int, lines: list[Line]
-) -> tuple[list[Line], list[Line]]:
-    seen = {
-        key(r[0])
-        for r in conn.execute(
-            "SELECT term FROM glossary_entry WHERE space_id = ? AND archived_at IS NULL",
-            (space_id,),
-        )
-    }
+) -> tuple[list[Line], list[Completion], list[Line]]:
+    there: dict[str, GlossaryEntry] = {}
+    for row in conn.execute(
+        "SELECT * FROM glossary_entry WHERE space_id = ? AND archived_at IS NULL ORDER BY id",
+        (space_id,),
+    ):
+        there.setdefault(key(row["term"]), entry_of(row))
     to_add: dict[str, Line] = {}
+    to_complete: dict[int, Completion] = {}
     already: list[Line] = []
     for line in lines:
         k = key(line.term)
@@ -234,11 +272,28 @@ def _sort(
             first = to_add[k]
             first.variants = list(dict.fromkeys([*first.variants, *line.variants]))
             already.append(line)
-        elif k in seen:
-            already.append(line)
+        elif (entry := there.get(k)) is not None:
+            done = to_complete.get(entry.id)
+            # Accents count: « Alienor » is a wrong spelling of « Aliénor ».
+            known = {_spelling(v) for v in (entry.term, *entry.variants)}
+            known |= {_spelling(v) for v in done.variants} if done else set()
+            new: list[str] = []
+            for variant in line.variants:
+                if _spelling(variant) not in known:
+                    known.add(_spelling(variant))
+                    new.append(variant)
+            if not new:
+                already.append(line)
+            elif done is None:
+                to_complete[entry.id] = Completion(
+                    id=entry.id, term=entry.term, variants=new, line=line.line
+                )
+            else:
+                done.variants += new
+                already.append(line)
         else:
             to_add[k] = line.model_copy(deep=True)
-    return list(to_add.values()), already
+    return list(to_add.values()), list(to_complete.values()), already
 
 
 def preview(
@@ -247,8 +302,10 @@ def preview(
     conn = connect(data)
     try:
         get_space(conn, space_id)
-        to_add, already = _sort(conn, space_id, lines)
-        return Preview(to_add=to_add, already=already, unreadable=unreadable or [])
+        to_add, to_complete, already = _sort(conn, space_id, lines)
+        return Preview(
+            to_add=to_add, to_complete=to_complete, already=already, unreadable=unreadable or []
+        )
     finally:
         conn.close()
 
@@ -256,14 +313,16 @@ def preview(
 def add(
     data: DataDir, space_id: int, lines: list[Line], unreadable: list[Unreadable] | None = None
 ) -> Added:
-    """Adds the terms not yet there, all or nothing."""
+    """Adds the terms not yet there and completes those that are, all or nothing."""
     conn = connect(data)
     try:
         get_space(conn, space_id)
-        to_add, already = _sort(conn, space_id, lines)
         created = now_iso()
         ids: list[int] = []
         with conn:
+            # From the reading on: a spelling added meanwhile is never overwritten.
+            conn.execute("BEGIN IMMEDIATE")
+            to_add, to_complete, already = _sort(conn, space_id, lines)
             for line in to_add:
                 variants = list(dict.fromkeys(line.variants))
                 cursor = conn.execute(
@@ -273,40 +332,59 @@ def add(
                 )
                 assert cursor.lastrowid is not None
                 ids.append(cursor.lastrowid)
-        entries = [
-            entry_of(conn.execute("SELECT * FROM glossary_entry WHERE id = ?", (i,)).fetchone())
-            for i in ids
-        ]
-        return Added(entries=entries, already=already, unreadable=unreadable or [])
+            for found in to_complete:
+                before = _entry(conn, found.id).variants
+                _set_variants(conn, found.id, [*before, *found.variants])
+            return Added(
+                entries=[_entry(conn, i) for i in ids],
+                completed=[
+                    Completed(entry=_entry(conn, c.id), added=c.variants) for c in to_complete
+                ],
+                already=already,
+                unreadable=unreadable or [],
+            )
     finally:
         conn.close()
 
 
-def undo_add(data: DataDir, space_id: int, added: list[GlossaryEntry]) -> None:
-    """« Annuler » right after an addition: the terms it added go, all or none.
+def undo_add(
+    data: DataDir, space_id: int, added: list[GlossaryEntry], completed: list[Completed]
+) -> None:
+    """« Annuler » right after an addition: the terms and the wrong spellings it added go,
+    all or none.
 
-    Only the entries of one addition, each still as it was added; an entry
-    changed since is the user's work and stays (P8): the undo is refused.
+    Only the entries of one addition, each still as it was left; an entry changed since is
+    the user's work and stays (P8): the undo is refused.
     """
     conn = connect(data)
     try:
         get_space(conn, space_id)
-        batches: set[str] = set()
-        for given in added:
-            row = conn.execute(
-                "SELECT * FROM glossary_entry WHERE id = ? AND space_id = ?",
-                (given.id, space_id),
-            ).fetchone()
-            if row is None or entry_of(row) != given:
-                raise ConflictError(
-                    "Ces termes ont changé depuis leur ajout : ils restent dans le glossaire."
-                )
-            # shortcut: created_at is to the second, two additions within one second
-            # pass as one; each entry must still be as returned, so nothing changed is lost.
-            batches.add(row["created_at"])
-        if len(batches) > 1:
-            raise ConflictError("Ces termes ne viennent pas d'un même ajout.")
         with conn:
+            conn.execute("BEGIN IMMEDIATE")
+            batches: set[str] = set()
+            for given in (*added, *(c.entry for c in completed)):
+                row = conn.execute(
+                    "SELECT * FROM glossary_entry WHERE id = ? AND space_id = ?",
+                    (given.id, space_id),
+                ).fetchone()
+                if row is None or entry_of(row) != given:
+                    raise ConflictError(
+                        "Ces termes ont changé depuis leur ajout : ils restent dans le glossaire."
+                    )
+                if given in added:
+                    # shortcut: created_at is to the second, two additions within one second
+                    # pass as one; each entry must still be as returned, so nothing changed
+                    # is lost.
+                    batches.add(row["created_at"])
+            if len(batches) > 1:
+                raise ConflictError("Ces termes ne viennent pas d'un même ajout.")
+            # shortcut: the same undo sent again after retyping the very same spellings takes
+            # them back; keep each addition on the server if that ever happens.
+            for done in completed:
+                kept = len(done.entry.variants) - len(done.added)
+                if not done.added or done.entry.variants[kept:] != done.added or kept < 0:
+                    raise ConflictError("Ces graphies ne viennent pas de cet ajout.")
+                _set_variants(conn, done.entry.id, done.entry.variants[:kept])
             conn.executemany("DELETE FROM glossary_entry WHERE id = ?", [(g.id,) for g in added])
     finally:
         conn.close()
