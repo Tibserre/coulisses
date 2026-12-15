@@ -2727,10 +2727,6 @@ body:has(.cl-voices-offer) .cl-update-card {
   font-weight: var(--font-weight-medium);
 }
 
-.cl-spacehead__page .cl-face {
-  box-shadow: 0 0 0 2px var(--color-background-surface);
-}
-
 .cl-spacehead__go {
   display: inline-flex;
   align-items: center;
@@ -3463,10 +3459,6 @@ body:has(.cl-voices-offer) .cl-update-card {
   height: 56px;
   font-size: 21px;
   box-shadow: none;
-}
-
-.cl-persons .cl-person .cl-face[data-guest] {
-  border: 1.5px solid currentColor;
 }
 
 .cl-persons .cl-person[data-archived] .cl-face {
@@ -4948,9 +4940,11 @@ body:has(.cl-voices-offer) .cl-update-card {
   line-height: 1.2;
 }
 
-/* A person's disc, or an empty place (dashed). */
+/* A person's disc, or an empty place (dashed). Its halo, which parts it from the one it
+   overlaps, is the colour it lies on: a container not on the page's sets --face-halo. */
 .cl-faces {
   display: inline-flex;
+  align-items: center;
 }
 
 .cl-faces .cl-face + .cl-face {
@@ -4959,6 +4953,7 @@ body:has(.cl-voices-offer) .cl-update-card {
 
 .cl-face {
   position: relative;
+  box-sizing: border-box;
   width: 26px;
   height: 26px;
   flex: none;
@@ -4968,7 +4963,30 @@ body:has(.cl-voices-offer) .cl-update-card {
   border-radius: 50%;
   font-size: var(--font-size-xs);
   font-weight: var(--font-weight-medium);
-  box-shadow: 0 0 0 2px var(--color-background-body);
+  box-shadow: 0 0 0 2px var(--face-halo, var(--color-background-body));
+}
+
+.cl-spacehead,
+.cl-tile,
+.cl-voices-offer,
+.cl-sheet,
+.cl-who__frame {
+  --face-halo: var(--color-background-surface);
+}
+
+.cl-spacepick,
+.cl-lineask {
+  --face-halo: var(--color-background-popover);
+}
+
+.cl-spacehead__page:hover,
+.cl-spacehead__page:focus-visible,
+.cl-pile:hover,
+.cl-pile:focus-visible,
+.cl-pile[aria-expanded="true"],
+.cl-spacepick__item:hover,
+.cl-spacepick__item:focus-visible {
+  --face-halo: var(--color-background-muted);
 }
 
 .cl-face[data-size="md"] {
@@ -4984,19 +5002,11 @@ body:has(.cl-voices-offer) .cl-update-card {
   box-shadow: none;
 }
 
-/* A guest: outlined in their colour, on white. */
+/* A guest: outlined in their colour, on white. A border, so that the halo stays the one
+   shadow, set by where the disc lies. */
 .cl-face[data-guest] {
+  border: 1.5px solid currentColor;
   background: var(--color-background-surface);
-  box-shadow:
-    inset 0 0 0 1.5px currentColor,
-    0 0 0 2px var(--color-background-body);
-}
-
-.cl-sheet__tile[data-on] .cl-face[data-guest] {
-  box-shadow:
-    inset 0 0 0 1.5px currentColor,
-    0 0 0 2px var(--color-background-surface),
-    0 0 0 4px var(--color-accent);
 }
 
 .cl-face[data-empty] {
@@ -7880,7 +7890,7 @@ body:has(.cl-voices-offer) .cl-update-card {
 }
 
 .cl-face[data-size="xl"][data-guest] {
-  box-shadow: inset 0 0 0 2px currentColor;
+  border-width: 2px;
 }
 
 /* A yes or no in « Qui parle ? »: who it may be, large, the question, two discs. */
@@ -7902,7 +7912,7 @@ body:has(.cl-voices-offer) .cl-update-card {
 }
 
 .cl-who__ask .cl-face[data-size="xl"][data-guest] {
-  box-shadow: inset 0 0 0 2.5px currentColor;
+  border-width: 2.5px;
 }
 
 .cl-who__askfaces {
@@ -8032,7 +8042,7 @@ body:has(.cl-voices-offer) .cl-update-card {
 
 .cl-double > .cl-face + .cl-face {
   margin-left: -30%;
-  box-shadow: 0 0 0 2px var(--color-background-surface);
+  box-shadow: 0 0 0 2px var(--face-halo, var(--color-background-body));
 }
 
 .cl-who__ring:has(.cl-double > .cl-face + .cl-face) {

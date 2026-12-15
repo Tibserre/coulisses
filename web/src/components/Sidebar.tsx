@@ -406,7 +406,7 @@ function SpaceHead({
             <Face key={p.id} person={p} />
           ))}
           {people.length > faces.length && (
-            <span className="cl-face" data-over>
+            <span className="cl-face" data-size="md" data-over>
               +{people.length - faces.length}
             </span>
           )}

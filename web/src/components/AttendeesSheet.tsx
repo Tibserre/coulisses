@@ -115,7 +115,7 @@ export function Faces({
   attendees,
   people,
   max,
-  size,
+  size = "md",
 }: {
   attendees: Pick<Attendees, "ids" | "count">;
   people: Person[];
