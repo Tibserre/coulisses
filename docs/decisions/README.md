@@ -25,7 +25,7 @@ Nouvelle fiche : skill `/adr`.
 | [0026](0026-titre-a-la-demande.md) | Le titre à la demande, fait à partir des chapitres ; seuls les chapitres restent automatiques | Acceptée |
 | [0027](0027-captation-en-pratique.md) | La captation en pratique : WAV 24 bits tenu à jour, niveaux en flux (SSE), anti-veille, pas de traitement automatique sur batterie | Acceptée (format gardé : précisé par 0046) |
 | [0028](0028-relance-et-report-des-corrections.md) | Relancer la transcription ou les voix : une nouvelle version complète ou rien, corrections reportées par le temps mesuré, anciennes versions affichables | Acceptée |
-| [0029](0029-conservation-et-suppression.md) | Garder l'audio (option de séance), purge annoncée avant d'avoir lieu, suppression totale d'une séance, sauvegardes comprises | Acceptée (durée et préavis : remplacés par 0083) |
+| [0029](0029-conservation-et-suppression.md) | Garder l'audio (option de séance), purge annoncée avant d'avoir lieu, suppression totale d'une séance, sauvegardes comprises | Acceptée (durée et préavis : remplacés par 0083 ; notification montrée par l'app du Dock : précisé le 2026-12-15) |
 | [0030](0030-coquille-et-bibliotheque.md) | Coquille d'application : colonne des espaces, projets et séances, recherche plein texte (cache FTS5), export vers un dossier choisi (Q7) | Acceptée (colonne remplacée par 0106) |
 | [0031](0031-deux-micros.md) | Enregistrer avec deux micros à la fois (le Mac et l'iPhone par Continuité) : deux fichiers, la référence seule traitée pour l'instant | Acceptée |
 | [0032](0032-son-de-l-ordinateur.md) | Enregistrer le son de l'ordinateur avec le micro (réunions en ligne ou hybrides) : un programme Swift, deux fichiers sur une horloge, réunis pour le traitement | Acceptée |

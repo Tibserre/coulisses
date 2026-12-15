@@ -434,6 +434,15 @@ class ShowRequest(BaseModel):
     fichier: str
 
 
+class PurgeAlertToShow(BaseModel):
+    alert: retention.PurgeAlert | None
+    """None: nothing to show, or already shown."""
+
+
+class AlertShownRequest(BaseModel):
+    key: str
+
+
 class KeepAudioRequest(BaseModel):
     keep: bool
 
@@ -1766,6 +1775,19 @@ def create_app(
                 log.exception("retention check after a change of settings")
                 watcher.problems = [f"La vérification de la conservation a échoué : {exc}"]
         return _retention_info()
+
+    @app.get("/api/conservation/avis")
+    def purge_alert() -> PurgeAlertToShow:
+        """The notification the app in the Dock shows; a service alone keeps it to show."""
+        return PurgeAlertToShow(alert=retention.purge_alert(data))
+
+    @app.post("/api/conservation/avis/montre", status_code=204)
+    def purge_alert_shown(demande: AlertShownRequest) -> None:
+        try:
+            retention.purge_alert_shown(data, demande.key)
+        except ValueError as exc:
+            log.warning("purge alert: %s", exc)
+            raise HTTPException(status_code=422, detail="Cet avis n'existe pas.") from exc
 
     def _session_now(session_id: str) -> sessions.Session:
         session = sessions.get_session(data, session_id)
