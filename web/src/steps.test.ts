@@ -136,7 +136,7 @@ test("after the update: one update at a time, the replacement first, each with t
 test("three figures from the engine's measures; its sentence only when it gave none", () => {
   const [replacement] = choiceNotices(afterUpdate);
   assert.deepEqual(replacement.gains, [
-    { label: "Transcription", value: "×1,7" },
+    { label: "Traitement d'une séance", value: "×1,7" },
     { label: "Poids", value: "−2,2 Go" },
     { label: "Qualité", value: "identique" },
   ]);
@@ -147,14 +147,14 @@ test("three figures from the engine's measures; its sentence only when it gave n
   assert.deepEqual(unmeasured.gains, [{ label: "Poids", value: "−2,2 Go" }]);
   // The successor missing from the catalog: still the measures, which are the old one's.
   const [alone] = choiceNotices({ ...afterUpdate, catalog: { models: [MEASURED] } });
-  assert.deepEqual(alone.gains.map((g) => g.label), ["Transcription", "Qualité"]);
+  assert.deepEqual(alone.gains.map((g) => g.label), ["Traitement d'une séance", "Qualité"]);
 });
 
 test("a figure that is not a gain is not said as one", () => {
   const slower = { ...MEASURED, replacement_speedup: 0.7, announced_bytes: 1_000_000_000 };
   const [notice] = choiceNotices({ ...afterUpdate, catalog: { models: [slower, model("asr")] } });
   assert.deepEqual(notice.gains.slice(0, 2), [
-    { label: "Transcription", value: "plus lente" },
+    { label: "Traitement d'une séance", value: "plus lente" },
     { label: "Poids", value: "+1,5 Go" },
   ]);
 });
@@ -268,16 +268,10 @@ test("several replacements settle each on its own", () => {
   assert.deepEqual(settleReplacements([a, b], v, [{ ...action("running"), name: "y" }]), { ready: [a], left: [b] });
 });
 
-test("a speed is its stage's, never the whole processing's", () => {
-  const tool = { ...MEASURED, stage: "prepare" as const };
-  const [notice] = choiceNotices({ ...afterUpdate, catalog: { models: [tool, model("asr")] } });
-  assert.deepEqual(notice.gains.map((g) => g.label), ["Poids", "Qualité"]);
-});
-
 test("a speed that rounds to the same is said so", () => {
   const same = { ...MEASURED, replacement_speedup: 1.02 };
   const [notice] = choiceNotices({ ...afterUpdate, catalog: { models: [same, model("asr")] } });
-  assert.deepEqual(notice.gains[0], { label: "Transcription", value: "aussi rapide" });
+  assert.deepEqual(notice.gains[0], { label: "Traitement d'une séance", value: "aussi rapide" });
 });
 
 test("the last reading is kept, for the Transcription tab to open at once", () => {

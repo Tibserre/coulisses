@@ -218,7 +218,8 @@ export interface CatalogModel {
   /** Why, in French, written by the engine for the user: shown as it is (engine v1.10.0). */
   replacement_note: string | null;
   /** For a replaced model, measured at the engine's bench (engine v1.11.0), null when not
-   *  measured: how many times faster its successor is… */
+   *  measured: how many times faster a whole session is processed with its successor
+   *  (engine v1.16.1; before, one stage's only: this reading needs v1.16.1 or later)… */
   replacement_speedup: number | null;
   /** …how right it is compared with this one (`same`: within the measure's noise)… */
   replacement_quality: "same" | "better" | "worse" | null;
