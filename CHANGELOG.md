@@ -6,6 +6,16 @@ messages de commit (`scripts/release.py`, convention dans `CLAUDE.md`). À chaqu
 La section d'une version se réécrit pour les utilisateurs après `publier.py --numeroter` :
 la publication lit celle de `main`.
 
+## Non publié
+
+### Nouveautés
+
+- montre le temps par heure appris sur ce Mac (moteur)
+
+### Corrections
+
+- montre le temps par heure appris sur ce Mac pour chaque moteur (moteurs)
+
 ## v0.46.0 — 2026-12-15
 
 ### Nouveautés
