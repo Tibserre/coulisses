@@ -25,3 +25,10 @@ La spec veut que l'audio soit gardé une durée choisie puis supprimé, avec un 
 - Purger dès l'échéance si l'annonce avait été « due » sans être vue : une séance pourrait disparaître sans préavis réel.
 - Garder le texte des séances supprimées dans les sauvegardes : l'utilisateur veut une suppression totale.
 - Passer par la corbeille : l'espace disque ne serait libéré qu'en la vidant.
+
+## Précisé le 2026-12-15 : qui montre la notification
+Demande de l'utilisateur : la notification portait l'icône de l'Éditeur de script, car `osascript` la montrait. Elle passe maintenant par l'app du Dock, comme les rappels d'enregistrement (ADR 0054).
+- Le service donne l'avis à montrer (`GET /api/conservation/avis`) : un seul, qui regroupe les séances annoncées ou rappelées et pas encore montrées, sans en nommer aucune.
+- L'app le montre, puis le dit (`POST /api/conservation/avis/montre`). Le service le retient (réglage `preavis_montre`) : chaque annonce et chaque rappel est montré une seule fois, même après un redémarrage.
+- Tant que personne ne l'a montré (service lancé seul, notifications refusées), l'avis reste à montrer, jusqu'à la suppression de l'audio : c'est l'annonce qui retient la purge, pas sa notification. Le bandeau n'en dépend pas, et la purge suit les mêmes règles.
+- À la mise à jour, une annonce en cours déjà montrée par `osascript` l'est une fois de plus : rien n'en gardait la trace.

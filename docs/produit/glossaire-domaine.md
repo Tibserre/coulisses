@@ -91,6 +91,7 @@ Vocabulaire unique du projet. **Interface, docs et prompts** utilisent le terme 
 | Préavis | `notice` | Délai entre l'annonce d'une purge et la purge elle-même : 7 jours, le premier des deux rappels de purge (ADR 0083). |
 | Rappel de purge | `reminder_days` | Chacun des deux avertissements fixes avant une purge, 7 puis 3 jours avant (ADR 0083). Distinct des rappels d'enregistrement (`reminders`, ADR 0054). |
 | Annonce de purge | `purge_announcement` | Avertissement (bandeau, notification macOS) qu'une purge aura lieu ; le préavis court à partir de lui. |
+| Avis de purge | `purge_alert` | La notification macOS d'une annonce ou d'un rappel de purge : le service la donne, l'app du Dock la montre une seule fois (ADR 0029). |
 | Prolonger | `extend` | Garder l'audio d'une séance une durée de conservation entière à partir d'aujourd'hui. |
 | Banc d'essai | `bench` | Outillage de mesure des moteurs sur mes données (`evaluation.md`). |
 | Campagne | `campaign` | Une série de tests du banc : des systèmes × les fichiers d'un jeu de test, avec son rapport. |
