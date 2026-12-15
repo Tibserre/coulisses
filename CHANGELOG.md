@@ -40,8 +40,11 @@ la publication lit celle de `main`.
 
 ### Corrections
 
+- apprend la vitesse des longues séances du moteur installé (traitement)
+- reprend même si une étape déjà réussie est abîmée (traitement)
 - démarre même si un arrêt brutal a abîmé le fichier d'une étape (traitement)
 - garde la liste lisible quand un fichier d'une séance est abîmé (seances)
+- laisse l'app du Dock montrer le préavis de suppression d'audio (conservation)
 - dessine d'un seul trait net les ronds des invités (espace)
 - dit le gain de vitesse d'un remplacement sur la séance entière (moteur)
 - titre « qui parle quand » le modèle de séparation des voix remplacé (moteur)
