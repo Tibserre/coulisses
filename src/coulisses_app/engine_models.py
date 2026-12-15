@@ -372,6 +372,19 @@ class EngineModels:
         with self._lock:
             self._tasks.pop(("model", name), None)
 
+    def replace(self, name: str) -> ModelAction:
+        """A model damaged or of an old revision, removed and downloaded again at once: asked
+        by the user. The engine downloads one only where there is none; the language it serves
+        is no reason to keep it (ADR 0072), since it comes back."""
+        found = next((m for m in self.inventory().models if m.key == name), None)
+        if found is None or not (found.state == "altered" or found.outdated):
+            raise ModelsError("Ce modèle n'est ni abîmé ni d'une ancienne version.")
+        if not found.in_catalog:
+            raise ModelsError("Ce modèle ne se télécharge plus : il ne peut pas être remplacé.")
+        self._shipped_copy(name)  # refused before anything is removed
+        self.remove(name)
+        return self.start("model", name)
+
     def remove_environment(self, path: str) -> None:
         """An environment that only takes space (an older lock's, or an interrupted
         install), by the path the inventory gives: asked and confirmed by the user. The

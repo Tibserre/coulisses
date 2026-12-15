@@ -43,7 +43,14 @@ class EngineView(BaseModel):
     """It can process now. False with `update`: its sessions wait for the update."""
     missing: list[MissingPiece]
     download_bytes: int
-    """What is missing, as announced by the engine."""
+    """What is missing or of an old revision, as announced by the engine."""
+    freed_bytes: int | None
+    """What removing the pieces replaced, damaged or of an old revision gives back, measured;
+    None when one of them could not be. `download_bytes` less it is the room taken in the end,
+    not the free room needed: an old piece is still here while the new one downloads."""
+    waiting_sessions: int
+    """Sessions in the queue that wait for one of the pieces missing here, so for the update
+    with `update`; not those that only lack a language other than French."""
     outdated: list[str]
     replaced: list[Replaced]
     update_since: str | None
@@ -58,8 +65,8 @@ class Installing(BaseModel):
     started: list[ModelAction]
     to_replace: list[str]
     """Models here but damaged or of an old revision: the engine downloads one only where
-    there is none, so each is removed first (`DELETE /api/moteur/modeles/{cle}`), by the
-    user. Until then the engine stays to repair or to update."""
+    there is none, so each is replaced apart (`EngineModels.replace`), by the user. Until
+    then the engine stays to repair or to update."""
 
 
 class Removed(BaseModel):
@@ -95,8 +102,14 @@ def check(store: EngineModels, name: str) -> ProductProfile:
 
 def set_default(conn: sqlite3.Connection, store: EngineModels, name: str) -> None:
     product = check(store, name)
+    # Read first: a piece that ends meanwhile is then no longer missing.
+    running = {a.name for a in store.actions() if a.state == "running"}
     found = store.ready(name)
-    if not _here(store, product, found) or not (found.ready or found.update):
+    installed = _here(store, product, found) and (found.ready or found.update)
+    # All of what it lacks on its way counts: at the first launch nothing is ready yet, and
+    # the sessions wait for it, as for anything missing.
+    missing = {p.model or p.environment for p in found.missing}
+    if not installed and not (missing and missing <= running):
         raise ConflictError("Ce moteur n'est pas installé : installez-le d'abord.")
     with conn:
         _set(conn, DEFAULT_KEY, name)
@@ -121,6 +134,22 @@ def _here(store: EngineModels, product: ProductProfile, readiness: Readiness) ->
     )
 
 
+def _waiting(conn: sqlite3.Connection, name: str, pieces: set[str]) -> int:
+    count = 0
+    for row in conn.execute(
+        "SELECT params FROM job WHERE kind = 'chain' AND state = 'queued'"
+        " AND json_extract(params, '$.profile') = ?"
+        " AND json_extract(params, '$.waits_for_models') IS NOT NULL",
+        (name,),
+    ):
+        waits = jobs.ChainParams.model_validate_json(row["params"]).waits_for_models
+        assert waits is not None
+        lacking = {*waits.missing_models, *waits.altered_models}
+        lacking |= {e.name for e in waits.missing_environments}
+        count += bool(lacking & pieces)
+    return count
+
+
 def view(conn: sqlite3.Connection, store: EngineModels, shipped: str) -> list[EngineView]:
     """Measures the sizes on disk (about a second), like the models' section."""
     chosen = default(conn, shipped)
@@ -139,6 +168,8 @@ def view(conn: sqlite3.Connection, store: EngineModels, shipped: str) -> list[En
             name: p.announced_bytes or announced.get(name, 0) for name, p in pieces.items()
         }
         replaced = sorted({p.replaces for p in pieces.values() if p.replaces is not None})
+        redone = set(to_replace(readiness))
+        freed = [models.get(r, by_folder.get(r)) for r in {*replaced, *redone}]
         key = SEEN_KEY + product.name
         since = _setting(conn, key)
         if update and since is None:
@@ -159,7 +190,10 @@ def view(conn: sqlite3.Connection, store: EngineModels, shipped: str) -> list[En
                 state="update" if update else "installed" if readiness.ready else "to_install",
                 ready=readiness.ready,
                 missing=list(readiness.missing),
-                download_bytes=sum(missing_sizes.values()),
+                download_bytes=sum(missing_sizes.values())
+                + sum(announced.get(m, 0) for m in redone - missing_sizes.keys()),
+                freed_bytes=None if None in freed else sum(b for b in freed if b is not None),
+                waiting_sessions=_waiting(conn, product.name, set(pieces)),
                 outdated=list(readiness.outdated),
                 replaced=[
                     Replaced(name=r, size_bytes=models.get(r, by_folder.get(r))) for r in replaced
@@ -173,9 +207,8 @@ def view(conn: sqlite3.Connection, store: EngineModels, shipped: str) -> list[En
     return found
 
 
-def to_replace(store: EngineModels, name: str) -> list[str]:
-    """Its models on disk that are damaged or of an old revision."""
-    found = store.ready(name)
+def to_replace(found: Readiness) -> list[str]:
+    """The models on disk that are damaged or of an old revision."""
     altered = [p.model for p in found.missing if p.code == ErrorCode.MODEL_ALTERED and p.model]
     return list(dict.fromkeys([*found.outdated, *altered]))
 
@@ -196,7 +229,7 @@ def install(store: EngineModels, name: str) -> Installing:
     # Several stages may lack the same piece: asked once.
     return Installing(
         started=[store.start(*key) for key in dict.fromkeys(pieces) if key not in running],
-        to_replace=to_replace(store, name),
+        to_replace=to_replace(readiness),
     )
 
 

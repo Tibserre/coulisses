@@ -726,6 +726,11 @@ def create_app(
     def download_model(cle: str) -> engine_models.ModelAction:
         return engine_store.start("model", cle)
 
+    @app.post("/api/moteur/modeles/{cle}/remplacer", status_code=202)
+    def replace_model(cle: str) -> engine_models.ModelAction:
+        """Damaged or of an old revision: removed, then downloaded again."""
+        return engine_store.replace(cle)
+
     @app.post("/api/moteur/environnements/{nom}/installer", status_code=202)
     def install_environment(nom: str) -> engine_models.ModelAction:
         return engine_store.start("environment", nom)
@@ -745,12 +750,9 @@ def create_app(
     @app.delete("/api/moteur/modeles/{cle}", status_code=204)
     def remove_model(cle: str) -> None:
         # A model only a language needs stays while that language serves (ADR 0072).
-        # Damaged or of an old revision, it is removed only to be downloaded again.
-        offered = [p.name for p in engine_store.products()]
-        if not any(cle in engines.to_replace(engine_store, engine) for engine in offered):
-            with _db() as conn:
-                for engine in dict.fromkeys([profile, *offered]):
-                    languages.refuse_removal(conn, engine, cle, engine_store.root)
+        with _db() as conn:
+            for engine in dict.fromkeys([profile, *(p.name for p in engine_store.products())]):
+                languages.refuse_removal(conn, engine, cle, engine_store.root)
         engine_store.remove(cle)
 
     @app.get("/api/langues")

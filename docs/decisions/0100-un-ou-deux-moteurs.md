@@ -71,6 +71,15 @@ Ce que fait le service :
 - **La façon de pousser** suit les trois niveaux choisis pour la mise à jour de l'app : une pastille, une carte une fois par version, puis une fenêtre au lancement au-delà de 7 jours. Design la dessine, et l'utilisateur la valide. Ce qu'une carte écartée doit retenir s'ajoute à `app_setting` de la même façon.
 - **La fenêtre des mises à jour** (ADR 0049) présente une mise à jour de moteur sous ce nom, au lieu de « ce qui manque ».
 
+## Précisé le 2026-12-15 : quand les séances attendent la mise à jour
+Accord de l'utilisateur (« Oui, précise-le »). « Un moteur à mettre à jour traite toujours » et « rien n'est bloqué » ne valent que pour le premier cas :
+- **Un modèle installé à une ancienne révision** (`outdated`) tourne encore : le moteur traite, la mise à jour peut attendre.
+- **Un modèle remplacé par un autre** (`replaces`), ou un environnement à refaire, manque : le moteur ne traite plus. Ses séances attendent la mise à jour, sans échouer. C'est le cas de la v1.16.0 sur un Mac qui n'a que l'ancien modèle de transcription : il est commun aux deux moteurs, donc toutes les séances attendent.
+
+`GET /api/moteurs` dit lequel des deux (`ready`) et combien de séances attendent (`waiting_sessions`). Rien ne se télécharge sans un clic, dans les deux cas (P1).
+
+**Remplacer un modèle abîmé ou d'une ancienne révision** le supprime d'abord, puis le télécharge aussitôt, sur un seul geste de l'utilisateur : le moteur ne garde pas les deux. Si le téléchargement échoue, les séances attendent qu'il soit relancé, et l'écran le dit avant.
+
 ## Conséquences
 - Le service ne tient plus un seul profil fixé au démarrage. `EngineModels`, les langues, la file des tâches, le connecteur, les versions et l'export des temps raisonnent par profil.
 - Une migration (0017) : `session.profile`, accordée.

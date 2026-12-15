@@ -4,6 +4,8 @@ installed or removed, and an update to make. The engine's functions are stood in
 from __future__ import annotations
 
 import sqlite3
+import threading
+import time
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -67,6 +69,10 @@ class Store:
         self.outdated: tuple[str, ...] = ()
         self.fetched: list[str] = []
         self.in_use = False
+        self.in_catalog = True
+        self.without_tools = False
+        self.go_on = threading.Event()
+        self.go_on.set()
         self.altered: set[str] = set()
 
     def readiness(self, profile: str, root: Path | None = None) -> Readiness:
@@ -84,6 +90,15 @@ class Store:
             if key not in self.models or key in self.altered
             for stage in (StageName.TRANSCRIBE, StageName.DIARIZE)
         )
+        if self.without_tools:
+            missing += (
+                MissingPiece(
+                    code=ErrorCode.ENVIRONMENT_MISSING,
+                    stage=StageName.TRANSCRIBE,
+                    environment="base",
+                    message="absent",
+                ),
+            )
         return Readiness(
             profile=profile,
             ready=not missing,
@@ -97,7 +112,13 @@ class Store:
             models_dir=self.root,
             envs_dir=self.root,
             models=tuple(
-                InstalledModelInfo(key=k, state="intact", in_catalog=True, size_bytes=SIZES[k])
+                InstalledModelInfo(
+                    key=k,
+                    state="altered" if k in self.altered else "intact",
+                    in_catalog=self.in_catalog,
+                    outdated=k in self.outdated,
+                    size_bytes=SIZES[k],
+                )
                 for k in sorted(self.models)
             ),
             partial_downloads=(),
@@ -134,7 +155,9 @@ class Store:
 
     def fetch(self, key: str, **_: Any) -> None:
         self.fetched.append(key)
+        assert self.go_on.wait(5)
         self.models.add(key)
+        self.altered.discard(key)
 
     def discard(self, key: str, root: Path | None = None) -> None:
         if self.in_use:
@@ -220,6 +243,29 @@ def test_the_default_engine_is_taken_by_the_next_sessions(
     assert session(client, first)["profile"] == "precis"  # already queued: as it was asked
     assert session(client, import_(client, recording))["profile"] == "rapide"
     assert client.put("/api/reglages/moteur", json={"moteur": "autre"}).status_code == 404
+
+
+def test_an_engine_all_on_its_way_may_be_the_default(client: TestClient, store: Store) -> None:
+    """The first launch: nothing is ready yet when the user chooses."""
+    store.models.clear()
+
+    def choose_default(engine: str) -> int:
+        return client.put("/api/reglages/moteur", json={"moteur": engine}).status_code
+
+    assert choose_default("rapide") == 409
+    store.go_on.clear()
+    try:
+        assert client.post("/api/moteurs/rapide/installer").status_code == 202
+        store.without_tools = True
+        assert choose_default("rapide") == 409  # nobody asked for the rest
+        store.without_tools = False
+        assert choose_default("rapide") == 200
+        assert engines(client)["rapide"]["default"]
+        assert choose_default("precis") == 409  # one of its pieces only
+        assert client.post("/api/moteurs/precis/installer").status_code == 202
+        assert choose_default("precis") == 200
+    finally:
+        store.go_on.set()
 
 
 def test_a_sessions_engine_changes_until_its_processing_is_taken(
@@ -334,6 +380,7 @@ def test_an_update_to_make_says_what_it_takes_replaces_and_since_when(
     assert found["state"] == "update" and not found["ready"]
     assert found["download_bytes"] == 3000  # one piece two stages lack: counted once
     assert found["replaced"] == [{"name": "ancien", "size_bytes": 2000}]
+    assert found["freed_bytes"] == 2000
     since = found["update_since"]
     assert since is not None and engines(client)["precis"]["update_since"] == since
 
@@ -346,31 +393,61 @@ def test_an_update_to_make_says_what_it_takes_replaces_and_since_when(
     assert found["state"] == "installed" and found["update_since"] is None
 
 
+def test_the_sessions_waiting_for_the_update_are_counted(
+    client: TestClient, data: DataDir, store: Store, recording: Path
+) -> None:
+    for _ in range(3):
+        import_(client, recording)
+    store.models = {"propre", "ancien"}
+
+    def wait(conn: sqlite3.Connection) -> None:
+        for job_id, model in ((1, "commun"), (2, "commun"), (3, "aligneur-anglais")):
+            waits = jobs.WaitsFor(reason="model_missing", language="fr", missing_models=[model])
+            jobs.set_waits(conn, job_id, waits, language="fr", profile="precis")
+
+    with_db(data, wait)
+    found = engines(client)
+    # The third only lacks its language; no session chose the other engine.
+    assert (found["precis"]["waiting_sessions"], found["rapide"]["waiting_sessions"]) == (2, 0)
+
+
 def test_a_model_of_an_old_revision_still_runs_and_says_what_to_replace(
     client: TestClient, store: Store
 ) -> None:
     store.outdated = ("commun",)
     found = engines(client)["precis"]
     assert found["state"] == "update" and found["ready"] and found["outdated"] == ["commun"]
+    assert (found["download_bytes"], found["freed_bytes"]) == (3000, 3000)
     asked = client.post("/api/moteurs/precis/installer").json()
     assert asked == {"started": [], "to_replace": ["commun"]}
 
 
-def test_a_damaged_model_is_said_and_replaced_even_while_its_language_serves(
-    client: TestClient, store: Store, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize("wrong", ["altered", "outdated"])
+def test_a_damaged_or_old_model_is_replaced_even_while_its_language_serves(
+    client: TestClient, store: Store, monkeypatch: pytest.MonkeyPatch, wrong: str
 ) -> None:
     def refuse(*_: object) -> None:
         raise ConflictError("La langue « Français » sert encore.")
 
     monkeypatch.setattr("coulisses_app.languages.refuse_removal", refuse)
-    assert client.delete("/api/moteur/modeles/propre").status_code == 409
-    store.altered = {"propre"}
-    found = engines(client)["precis"]
-    assert not found["ready"] and found["removable"]
-    asked = client.post("/api/moteurs/precis/installer").json()
-    assert asked == {"started": [], "to_replace": ["propre"]}
-    assert client.delete("/api/moteur/modeles/propre").status_code < 300
-    assert store.models == {"commun"}
+    replace = "/api/moteur/modeles/propre/remplacer"
+    assert client.post(replace).status_code >= 400  # nothing wrong with it
+    if wrong == "altered":
+        store.altered = {"propre"}
+    else:
+        store.outdated = ("propre",)
+    assert client.post("/api/moteurs/precis/installer").json()["to_replace"] == ["propre"]
+    store.in_catalog = False
+    assert client.post(replace).status_code >= 400  # could not come back: kept
+    assert "propre" in store.models and store.fetched == []
+    store.in_catalog = True
+    assert client.delete("/api/moteur/modeles/propre").status_code == 409  # not removed alone
+    assert client.post(replace).status_code == 202
+    for _ in range(500):
+        if store.fetched and "propre" in store.models:
+            break
+        time.sleep(0.01)
+    assert store.fetched == ["propre"] and "propre" in store.models
 
 
 def test_an_engine_never_installed_is_not_one_to_update(client: TestClient, store: Store) -> None:
