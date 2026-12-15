@@ -154,7 +154,7 @@ def pace(data: DataDir, *, rerun: bool, profile: str) -> dict[str, float]:
     changed under the same name), and of the same sort (a first processing, or a rerun), as
     their provenance measured them: the work of the latest `LEARNED_RUNS` over their audio,
     audios shorter than `LEARNED_FROM_S` left out. A failed run is not counted; a stage
-    never run so is absent (the page keeps its own figure). A run never
+    never run so is absent (the page takes the engine's published figure). A run never
     downloads a model (they are fetched apart, on request), so none is skewed by one."""
     where = (
         " FROM run r JOIN job j ON j.id = r.job_id AND j.kind = 'chain'"
