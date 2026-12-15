@@ -5,11 +5,12 @@
 ## À trancher par l'utilisateur
 | # | Question | Quand | Piste |
 |---|---|---|---|
+| G1 | Glossaire importé : quelle taille au plus pour un fichier ? Retenir les mots proposés refusés (changement du schéma) ? | Avant l'écran d'import | 5 Mo provisoires |
 
 ## À trancher par la mesure (banc d'essai)
 | # | Question |
 |---|---|
-| M1 | ~~Moteur de transcription pour Rapide et pour Qualité max.~~ Tranché : un seul profil, la chaîne retenue du moteur (2026-10-02). |
+| M1 | ~~Moteur de transcription pour Rapide et pour Qualité max.~~ Tranché : un seul profil, la chaîne retenue du moteur (2026-10-02) ; deux moteurs, précis par défaut et rapide (2026-12-14, ADR 0100). |
 | M2 | L'alignement forcé améliore-t-il les horodatages d'un moteur qui en fournit déjà nativement ? |
 | M3 | Moteur et seuil de diarisation qui maximisent la pureté en discussion sans exploser le nombre de locuteurs. |
 | M4 | La déréverbération aide-t-elle la diarisation ? Et la transcription ? |

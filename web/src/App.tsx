@@ -1,3 +1,4 @@
+import { ToastViewport } from "@astryxdesign/core/Toast";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Banner } from "@astryxdesign/core/Banner";
 import { Button } from "@astryxdesign/core/Button";
@@ -6,7 +7,7 @@ import { IconButton } from "@astryxdesign/core/IconButton";
 import { InternationalizationProvider } from "@astryxdesign/core/i18n";
 import frFR from "@astryxdesign/core/locales/fr-FR.generated.js";
 import { Theme } from "@astryxdesign/core/theme";
-import { AudioLines, PanelLeft, Plus, Upload } from "lucide-react";
+import { AudioLines, CircleArrowUp, PanelLeft, Plus, Upload, X } from "lucide-react";
 import { MotionConfig } from "motion/react";
 import {
   api,
@@ -23,7 +24,8 @@ import {
 } from "./components/UpdateNotices.tsx";
 import { SearchBox } from "./components/SearchBox.tsx";
 import { Sidebar } from "./components/Sidebar.tsx";
-import { useUpdateReady } from "./appBridge.ts";
+import { engineName, enginesToUpdate, useEngineCard, waitsForUpdate } from "./engines.ts";
+import { appUpdates, useUpdateCard, useUpdateReady } from "./appBridge.ts";
 import {
   IMPORT_ACCEPT,
   buildTree,
@@ -32,19 +34,24 @@ import {
   latestFirst,
   onLibraryChanged,
   parseRoute,
+  columnSpace,
+  noteSpace,
+  rememberColumn,
+  rememberedColumn,
   rememberedSpace,
   sessionHref,
-  startSpace,
   type Route,
   type Sending,
 } from "./library.ts";
 import { ProgressBar } from "@astryxdesign/core/ProgressBar";
 import { ActionsPage } from "./pages/ActionsPage.tsx";
 import { HomePage } from "./pages/HomePage.tsx";
+import { AlertsButton } from "./components/AlertsButton.tsx";
 import { RecordingPage } from "./pages/RecordingPage.tsx";
 import { SessionPage } from "./pages/SessionPage.tsx";
 import { SettingsPage } from "./pages/SettingsPage.tsx";
 import { NewSpaceForm, SpacePage } from "./pages/SpacesPage.tsx";
+import { useMoveSessions } from "./useMoveSessions.tsx";
 import { coulissesTheme } from "./theme/coulisses.js";
 
 export function App() {
@@ -60,7 +67,10 @@ export function App() {
     <InternationalizationProvider locale="fr-FR" messages={{ "fr-FR": frFR }}>
       <Theme theme={coulissesTheme}>
         <MotionConfig reducedMotion="user">
-          <Shell route={route} />
+          {/* Messages above the player bar (61 px), never over its speeds. */}
+          <ToastViewport inset={{ bottom: 80 }}>
+            <Shell route={route} />
+          </ToastViewport>
         </MotionConfig>
       </Theme>
     </InternationalizationProvider>
@@ -129,15 +139,43 @@ function Shell({ route }: { route: Route }) {
   // What an update (or the first launch) asks on this Mac (ADR 0049): a window at launch,
   // a dot on « Réglages » while one not kept for good is left.
   const updates = useUpdateNotices(route.page === "recording");
-  // A new version waiting for a click (ADR 0051): « Mettre à jour » in the column, a dot on
-  // its button while it is closed; not offered during a recording, nor before the service
-  // has said whether one runs (nothing shown then hidden).
-  const updateReady =
-    useUpdateReady() && info !== null && !recording?.session_id;
-  const closeUpdates = useCallback(() => {
+  // A new version waiting for a click (ADR 0051): « Mise à jour » in the top bar, seen with
+  // the column open or not, and once per version a card (planches Maj1Barre, Maj2Carte);
+  // not offered during a recording, nor before the service has said whether one runs.
+  const waiting = useUpdateReady();
+  const updateReady = waiting.ready && info !== null && !recording?.session_id;
+  const updateCard = useUpdateCard(updateReady, waiting.version);
+  // The engine to update (ADR 0100): one pill and one card at a time, the app's first; never
+  // over a recording nor a processing.
+  const engineUpdate = updates.notices.find((n) => n.kind === "engine");
+  const enginesDue = enginesToUpdate(updates.engines);
+  const waitingUpdate = (sessions ?? []).filter((s) => waitsForUpdate(s)).length;
+  const engineOffered =
+    engineUpdate !== undefined &&
+    info !== null &&
+    !recording?.session_id &&
+    !(sessions ?? []).some((s) => s.job_state === "running");
+  const enginePill = engineOffered && !updateReady;
+  const engineCard = useEngineCard(sessions && updates.engines.length ? waitingUpdate : null);
+  const openEngineUpdate = () => {
+    if (engineUpdate) return updates.openOn(engineUpdate.id);
+    // No update to offer any more (an old piece gone, the rest not there): the engine's card.
+    window.location.hash = "#/reglages?onglet=transcription";
+  };
+  // Under way, followed in its window: nothing to push.
+  const engineUnderWay =
+    engineUpdate?.kind === "engine" &&
+    updates.actions.some(
+      (a) =>
+        a.state === "running" &&
+        [...engineUpdate.download, ...engineUpdate.renew, ...engineUpdate.install].includes(a.name),
+    );
+  const closeUpdates = () => {
     updates.setOpen(false);
     updates.clearAsked();
-  }, [updates.setOpen, updates.clearAsked]);
+    // « Plus tard » in the window is also the card's.
+    if (engineUpdate) engineCard.setAside();
+  };
   const [newSpace, setNewSpace] = useState(false);
 
   const refresh = useCallback(async () => {
@@ -189,6 +227,28 @@ function Shell({ route }: { route: Route }) {
     route.page === "session"
       ? sessions?.find((s) => s.id === route.id)
       : undefined;
+  // The column shows one space (ADR 0106): it follows the session or space page opened,
+  // else it keeps the one chosen in its list.
+  const followed =
+    openSession?.space_id ??
+    (route.page === "space"
+      ? route.id
+      : route.page === "recording"
+        ? (sessions?.find((s) => s.id === recording?.session_id)?.space_id ?? null)
+        : null);
+  const [chosenColumn, setChosenColumn] = useState<number | null>(rememberedColumn);
+  useEffect(() => {
+    if (followed == null) return;
+    setChosenColumn(followed);
+    rememberColumn(followed);
+  }, [followed]);
+  const shownSpace = columnSpace(spaces, latestFirst(sessions ?? []), followed, chosenColumn);
+  // No home page (ADR 0106): one lands on the page of the space the column shows; the home
+  // page stays only while there is no space at all.
+  useEffect(() => {
+    if (route.page === "home" && shownSpace != null)
+      window.location.replace(`#/espaces/${shownSpace}`);
+  }, [route.page, shownSpace]);
   /** A recording started in one gesture (« Nouvelle note », ⌘N, « Lancer un enregistrement » under a space's « + »; spec
    *  §7.11): online or hybrid by default (the microphone and the computer's sound), the
    *  default microphone, nobody checked yet. Where it goes, who was there, the computer's
@@ -248,16 +308,10 @@ function Shell({ route }: { route: Route }) {
         : route.page === "space"
           ? { spaceId: route.id, projectId: null }
           : {
-              spaceId: startSpace(
-                spaces,
-                [...(sessions ?? [])].sort((a, b) =>
-                  b.recorded_at.localeCompare(a.recorded_at),
-                ),
-                rememberedSpace(),
-              ),
+              spaceId: noteSpace(spaces, latestFirst(sessions ?? []), shownSpace, rememberedSpace()),
               projectId: null,
             },
-    [openSession, route, spaces, sessions],
+    [openSession, route, spaces, sessions, shownSpace],
   );
   const askNew = useCallback(() => void startNow(here()), [here, startNow]);
   /** Import in one gesture, as one records (ADR 0069): the file is sent at once, into the
@@ -387,6 +441,14 @@ function Shell({ route }: { route: Route }) {
       )
     : undefined;
 
+  const moveSessions = useMoveSessions(
+    sessions ?? [],
+    projects,
+    route.page !== "session",
+    refresh,
+    setSideError,
+  );
+
   const tree = buildTree(spaces, projects, sessions ?? []);
   const mainKey =
     route.page === "session"
@@ -403,24 +465,12 @@ function Shell({ route }: { route: Route }) {
     >
       <header className="cl-topbar">
         <IconButton
-          label={
-            (sidebar
-              ? "Masquer la colonne (⌘\\)"
-              : "Afficher la colonne (⌘\\)") +
-            (!sidebar && updateReady ? " · une mise à jour attend" : "")
-          }
-          icon={
-            <span className="cl-topbar__toggle">
-              <PanelLeft size={18} strokeWidth={1.75} />
-              {!sidebar && updateReady && (
-                <span className="cl-topbar__dot" aria-hidden />
-              )}
-            </span>
-          }
+          label={sidebar ? "Masquer la colonne (⌘\\)" : "Afficher la colonne (⌘\\)"}
+          icon={<PanelLeft size={18} strokeWidth={1.75} />}
           variant="ghost"
           onClick={toggleSidebar}
         />
-        <a className="cl-brand" href="#/">
+        <a className="cl-brand" href="#/" aria-label="Coulisses, page de l’espace">
           <AudioLines
             size={20}
             strokeWidth={1.75}
@@ -430,6 +480,24 @@ function Shell({ route }: { route: Route }) {
           <span>Coulisses</span>
         </a>
         <SearchBox sessions={sessions ?? []} />
+        <AlertsButton info={info} error={error} />
+        {updateReady && (
+          <button
+            type="button"
+            className="cl-topbar__update"
+            title="Une nouvelle version est prête"
+            onClick={() => appUpdates()?.checkNow()}
+          >
+            <CircleArrowUp size={16} strokeWidth={1.75} aria-hidden />
+            Mise à jour
+          </button>
+        )}
+        {enginePill && (
+          <button type="button" className="cl-topbar__update" onClick={openEngineUpdate}>
+            <CircleArrowUp size={16} strokeWidth={1.75} aria-hidden />
+            Moteur à mettre à jour
+          </button>
+        )}
         {/* Neutral while recording: the gesture takes back to it, Stop is the one to see. */}
         <Button
           variant={recording ? "secondary" : "primary"}
@@ -442,11 +510,15 @@ function Shell({ route }: { route: Route }) {
       <div className="cl-shell__body">
         {sidebar && (
           <Sidebar
-            tree={tree.filter((n) => !n.space.archived)}
-            archived={tree.filter((n) => n.space.archived)}
-            recordingId={recording?.session_id ?? null}
-            stepsLeft={updates.notices.length}
-            updateReady={updateReady}
+            node={tree.find((n) => n.space.id === shownSpace) ?? null}
+            spaces={tree}
+            onShowSpace={(id) => {
+              // The column follows what is open: a space chosen opens its page.
+              window.location.hash = `#/espaces/${id}`;
+            }}
+            recording={recording}
+            // The pill says the engine's: no dot for it as well.
+            stepsLeft={updates.notices.length - (enginePill ? 1 : 0)}
             current={{
               sessionId:
                 route.page === "session"
@@ -463,6 +535,7 @@ function Shell({ route }: { route: Route }) {
             onImport={(spaceId, projectId) => askImport({ spaceId, projectId })}
             sending={sending}
             onNewSpace={() => setNewSpace(true)}
+            onMove={moveSessions}
             onChanged={refresh}
             onError={setSideError}
           />
@@ -535,11 +608,12 @@ function Shell({ route }: { route: Route }) {
                 id={route.id}
                 at={route.at}
                 tab={route.tab}
+                onUpdateEngine={openEngineUpdate}
                 projects={projects}
                 spaces={spaces}
               />
             ) : route.page === "space" ? (
-              <SpacePage id={route.id} onChanged={refresh} />
+              <SpacePage id={route.id} part={route.part} projects={projects} sessions={sessions} onMove={moveSessions} onChanged={refresh} />
             ) : route.page === "recording" ? (
               <RecordingPage
                 spaces={spaces}
@@ -553,24 +627,23 @@ function Shell({ route }: { route: Route }) {
                 part={route.part}
                 info={info}
                 stepsLeft={updates.notices.length}
+                onUpdateEngine={engineUpdate ? openEngineUpdate : undefined}
                 // « Remplacer… »: the window that downloads the new model, then removes the old.
                 onReplace={(() => {
                   const replacement = updates.notices.find(
-                    (n) => n.kind === "replacement",
+                    (n) => n.kind === "engine" || n.kind === "replacement",
                   );
                   return replacement
                     ? () => updates.openOn(replacement.id)
                     : undefined;
                 })()}
               />
-            ) : (
+            ) : shownSpace != null ? null /* on its way to the page of the space (ADR 0106) */ : (
               <HomePage
                 sessions={sessions}
                 spaces={spaces}
                 projects={projects}
-                info={info}
                 recording={recording}
-                error={error}
                 onRecord={(spaceId) => void startNow({ spaceId, projectId: null })}
                 onImport={(spaceId) => askImport({ spaceId, projectId: null })}
               />
@@ -599,6 +672,8 @@ function Shell({ route }: { route: Route }) {
         onAskedAnswered={updates.clearAsked}
         actions={updates.actions}
         failed={updates.failed}
+        waiting={waitingUpdate}
+        clearing={updates.clearing}
         onChoose={updates.choose}
         onStop={updates.stop}
         onClose={closeUpdates}
@@ -638,6 +713,65 @@ function Shell({ route }: { route: Route }) {
           />
         )}
       </Dialog>
+      {updateCard.shown && !updates.open && (
+        <section className="cl-update-card" role="status" aria-label="Mise à jour">
+          <div className="cl-update-card__head">
+            <span className="cl-update-card__badge" aria-hidden>
+              <CircleArrowUp size={20} strokeWidth={1.75} />
+            </span>
+            <b>Une nouvelle version est prête</b>
+            <IconButton
+              label="Fermer"
+              icon={<X size={16} strokeWidth={1.75} />}
+              variant="ghost"
+              size="sm"
+              onClick={updateCard.setAside}
+            />
+          </div>
+          <div className="cl-update-card__actions">
+            <Button variant="ghost" size="sm" label="Plus tard" onClick={updateCard.setAside} />
+            <Button
+              variant="primary"
+              size="sm"
+              label="Mettre à jour"
+              onClick={() => {
+                appUpdates()?.checkNow();
+                updateCard.setAside();
+              }}
+            />
+          </div>
+        </section>
+      )}
+      {enginePill && updates.launched && engineCard.due && !engineUnderWay && !updateCard.shown && !updates.open && (
+        <section
+          className="cl-update-card"
+          data-engine={waitingUpdate > 0 ? "waiting" : ""}
+          role="status"
+          aria-label="Mise à jour du moteur"
+        >
+          <div className="cl-update-card__head">
+            <span className="cl-update-card__badge" aria-hidden>
+              <CircleArrowUp size={20} strokeWidth={1.75} />
+            </span>
+            <b>
+              {waitingUpdate > 0
+                ? `${waitingUpdate} ${waitingUpdate > 1 ? "séances attendent" : "séance attend"} la mise à jour du moteur`
+                : `Le ${engineName(enginesDue, updates.engines)} a une mise à jour`}
+            </b>
+            <IconButton
+              label="Plus tard"
+              icon={<X size={16} strokeWidth={1.75} />}
+              variant="ghost"
+              size="sm"
+              onClick={engineCard.setAside}
+            />
+          </div>
+          <div className="cl-update-card__actions">
+            <Button variant="ghost" size="sm" label="Plus tard" onClick={engineCard.setAside} />
+            <Button variant="primary" size="sm" label="Mettre à jour" onClick={openEngineUpdate} />
+          </div>
+        </section>
+      )}
     </div>
   );
 }

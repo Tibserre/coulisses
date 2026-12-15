@@ -11,6 +11,8 @@ export interface Playback {
    *  sound only while playing or after such a move, never on first display. */
   moves: number;
   toggle: () => void;
+  /** Stops the sound where it is (nothing if it does not play). */
+  pause: () => void;
   seek: (t: number, play?: boolean) => void;
   setRate: (rate: number) => void;
   /** Hears a few seconds from `start` (at most up to `end`), then stops and goes back
@@ -137,6 +139,15 @@ export function usePlayback(): Playback {
     else audio.pause();
   }, []);
 
+  const pause = useCallback(() => {
+    const audio = audioRef.current;
+    if (!audio || audio.paused) return;
+    stopAt.current = null;
+    before.current = null;
+    setExcerpt(null);
+    audio.pause();
+  }, []);
+
   const seek = useCallback((t: number, play = true) => {
     const audio = audioRef.current;
     if (!audio) return;
@@ -190,6 +201,7 @@ export function usePlayback(): Playback {
     error,
     moves,
     toggle,
+    pause,
     seek,
     setRate,
     listen,

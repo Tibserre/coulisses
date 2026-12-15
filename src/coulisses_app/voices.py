@@ -19,6 +19,7 @@ from datetime import datetime
 from pathlib import Path
 
 from coulisses.api import (
+    DEFAULT_PROFILE,
     RunNotSucceededError,
     SpeakerVoice,
     VoiceProfile,
@@ -26,6 +27,7 @@ from coulisses.api import (
     match_voice,
     read_speaker_embeddings,
 )
+from pydantic import BaseModel
 
 from coulisses_app.corrections import (
     AssignSpeaker,
@@ -39,7 +41,8 @@ from coulisses_app.corrections import (
     parse_request,
 )
 from coulisses_app.paths import DataDir
-from coulisses_app.spaces import Person
+from coulisses_app.spaces import Person, get_space
+from coulisses_app.storage.db import connect
 
 log = logging.getLogger(__name__)
 
@@ -119,11 +122,15 @@ def profiles(
 ) -> tuple[dict[int, VoiceProfile], list[str]]:
     """Each person's voice profile, from the confirmations of the version shown of every
     session of the space; and the sessions whose voices could not be read (P8): one of
-    them never stops the others, nor the review."""
-    found: dict[int, VoiceProfile] = {}
+    them never stops the others, nor the review. The engine's default chain separates voices
+    best: another engine's confirmations serve only a person it has none of (ADR 0100)."""
+    best: dict[int, VoiceProfile] = {}
+    others: dict[int, VoiceProfile] = {}
     problems: list[str] = []
     rows = conn.execute(
-        "SELECT a.session_id, a.run_id FROM active_run a JOIN session s ON s.id = a.session_id"
+        "SELECT a.session_id, a.run_id, json_extract(j.params, '$.profile') AS profile"
+        " FROM active_run a JOIN session s ON s.id = a.session_id"
+        " JOIN run r ON r.id = a.run_id LEFT JOIN job j ON j.id = r.job_id"
         " WHERE s.space_id = ? AND a.stage = 'attribute' ORDER BY s.recorded_at, s.id",
         (space_id,),
     ).fetchall()
@@ -137,6 +144,7 @@ def profiles(
             if diarize_run is None:
                 continue
             voices = _embeddings(data.run_dir(session_id, diarize_run))
+            found = best if row["profile"] == DEFAULT_PROFILE else others
             added = dict(found)
             for label in sorted(confirmed):
                 voice = voices.get(label)
@@ -149,8 +157,31 @@ def profiles(
         except (OSError, ValueError, RunNotSucceededError) as exc:
             problems.append(_unreadable(conn, session_id, attribute_run, exc))
             continue
-        found = added  # all of a session's voices, or none of them
-    return found, problems
+        found.update(added)  # all of a session's voices, or none of them
+    return {**others, **best}, problems
+
+
+class KnownVoices(BaseModel):
+    people: list[int]
+    """The people of the space (archived left out) with a voice profile."""
+    problems: list[str]
+    """Sessions whose voices could not be read (P8)."""
+
+
+def known(data: DataDir, space_id: int) -> KnownVoices:
+    conn = connect(data)
+    try:
+        get_space(conn, space_id)
+        found, problems = profiles(data, conn, space_id)
+        active = {
+            r["id"]
+            for r in conn.execute(
+                "SELECT id FROM person WHERE space_id = ? AND archived_at IS NULL", (space_id,)
+            )
+        }
+    finally:
+        conn.close()
+    return KnownVoices(people=sorted(p for p in found if p in active), problems=problems)
 
 
 def propose(

@@ -23,6 +23,7 @@ import {
 import { ConnectorSection } from "../components/ConnectorSection.tsx";
 import { DayStepper } from "../components/DayStepper.tsx";
 import { ExportFolderSection } from "../components/ExportFolderSection.tsx";
+import { EnginesSection } from "../components/Engines.tsx";
 import { LanguagesSection } from "../components/LanguagesSection.tsx";
 import { ModelsSection } from "../components/ModelsSection.tsx";
 import { UpdatesSection } from "../components/UpdatesSection.tsx";
@@ -61,6 +62,7 @@ export function SettingsPage({
   part: asked = null,
   stepsLeft = 0,
   onReplace,
+  onUpdateEngine,
 }: {
   info: AppInfo | null;
   /** The tab asked in the address. */
@@ -69,6 +71,8 @@ export function SettingsPage({
   stepsLeft?: number;
   /** Opens the window that replaces an old model by the new one (ADR 0049), when it has one. */
   onReplace?: () => void;
+  /** Opens the window that updates the engine (ADR 0100), while one is to update. */
+  onUpdateEngine?: () => void;
 }) {
   const dev = useDevMode();
   const [part, setPart] = useState<Part>(() => partOf(asked));
@@ -274,10 +278,26 @@ export function SettingsPage({
           </>
         )}
 
-        {part === "redaction" && <WritingModels />}
+        {part === "redaction" && (
+          <>
+            <WritingModels />
+            {/* Out of the side column (ADR 0106): the summary actions are reached from here. */}
+            <section className="cl-settings__section">
+              <Heading level={3}>Actions de résumé</Heading>
+              <div className="cl-settings__buttons">
+                <Button
+                  label="Ouvrir les actions de résumé"
+                  size="sm"
+                  onClick={() => (window.location.hash = "#/actions")}
+                />
+              </div>
+            </section>
+          </>
+        )}
 
         {part === "transcription" && (
           <>
+            <EnginesSection onError={setError} onUpdate={onUpdateEngine} />
             <ModelsSection
               onReplace={onReplace}
               onOpenFolder={() => void act(() => api.openFolder("modeles"))}

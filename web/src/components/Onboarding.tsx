@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@astryxdesign/core/Button";
 import { Dialog } from "@astryxdesign/core/Dialog";
+import { Skeleton } from "@astryxdesign/core/Skeleton";
 import { Check } from "lucide-react";
 import { api, type ModelAction, type ModelsView } from "../api.ts";
 import { requestSystemAudio, useSystemAudio } from "../appBridge.ts";
@@ -20,8 +21,10 @@ import {
   onStepsChanged,
   stepsChanged,
 } from "../steps.ts";
+import { viewFor } from "../engines.ts";
+import { EngineCards, useEngines } from "./Engines.tsx";
 import { useLanguages } from "./Languages.tsx";
-import { ICON, LABELS, WHAT } from "./pieceWords.ts";
+import { LABELS } from "./pieceWords.ts";
 import { DownloadsControl, ProgressTile } from "./Missing.tsx";
 
 const WELCOME = "Qui a dit ça, déjà ? Tout est là, mot pour mot.";
@@ -41,8 +44,8 @@ const WAVE_BARS = WAVE.map((h, i) => <b key={i} style={{ height: h }} />);
 const capital = (text: string) =>
   `${text.charAt(0).toUpperCase()}${text.slice(1)}`;
 
-/** The first launch, one idea per step (ADR 0079, spec §7.12): welcome, what will be
- *  downloaded, the languages, the one total and « Télécharger » (the user's explicit
+/** The first launch, one idea per step (ADR 0079, spec §7.12): welcome, which
+ *  engine (ADR 0100), the languages, the one total and « Télécharger » (the user's explicit
  *  decision, P1), each piece's progress with the computer's sound, then the summaries,
  *  optional. « Plus tard » or closing: asked again at the next launch. */
 export function Onboarding({
@@ -97,7 +100,14 @@ export function Onboarding({
     );
   }, []);
 
-  const pieces = useMemo(() => (view ? basePieces(view) : []), [view]);
+  const { engines } = useEngines(setError);
+  const [engineChosen, setEngine] = useState<string | null>(null);
+  // The one Coulisses ships as the default comes first: chosen until said otherwise.
+  const engine = engines?.find((e) => e.profile === engineChosen) ?? engines?.[0];
+  const pieces = useMemo(
+    () => (view ? basePieces(engine ? viewFor(view, engine.missing) : view) : []),
+    [view, engine],
+  );
   const choices = useMemo(
     () =>
       view && languages ? languageChoices(languages, view.catalog.models) : [],
@@ -113,6 +123,11 @@ export function Onboarding({
       await downloadEverything(onboardingDownload(pieces, picked));
       setPlan({ pieces, chosen: picked });
       setStep(5);
+      // Once its download is asked: the sessions wait for this one, not for the other.
+      if (engine && !engine.default) {
+        await api.setDefaultEngine(engine.profile);
+        stepsChanged(await api.engineModels());
+      }
     } catch (e) {
       setError((e as Error).message);
       // Part of it started: followed in step 5, the refusal said there too (P8).
@@ -194,36 +209,23 @@ export function Onboarding({
   else if (step === 2)
     body = (
       <>
-        <h2 className="cl-onb__title">Ce qu'il faut pour écouter</h2>
+        <h2 className="cl-onb__title">Quel moteur ?</h2>
         <p className="cl-onb__text">
-          Téléchargé une fois ; ensuite, tout reste sur ce Mac.
+          Le texte est le même. Ce qui change : savoir qui parle, et l'attente.
         </p>
-        <div className="cl-onb__tiles">
-          {pieces.map((p) => {
-            const Icon = ICON[p.kind];
-            return (
-              <div key={p.kind} className="cl-onb__tile">
-                <span className="cl-onb__icon">
-                  <Icon size={20} strokeWidth={1.75} aria-hidden />
-                </span>
-                <span className="cl-onb__name">{LABELS[p.kind]}</span>
-                <span className="cl-onb__what">{WHAT[p.kind]}</span>
-                <span
-                  className="cl-onb__size"
-                  data-unknown={p.bytes === null || undefined}
-                >
-                  {sizeWords(p.bytes, gigabytes, p.approximate)}
-                </span>
-              </div>
-            );
-          })}
-        </div>
+        {engines && engine ? (
+          <EngineCards engines={engines} value={engine.profile} onPick={setEngine} />
+        ) : (
+          !error && <Skeleton width="100%" height={300} radius={2} />
+        )}
         {said}
         <div className="cl-onb__actions">
           <Button label="Retour" variant="ghost" onClick={() => setStep(1)} />
           <Button
             label="Suivant"
             variant="primary"
+            // Not before the choice shows (unread: said, and the default one goes on).
+            isDisabled={!engine && !error}
             onClick={() => setStep(3)}
           />
         </div>

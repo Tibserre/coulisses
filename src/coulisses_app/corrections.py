@@ -99,6 +99,15 @@ class EditTexts(BaseModel):
     lines: list[LineText] = Field(min_length=1)
 
 
+class AssignSpeakers(BaseModel):
+    """Several voices named at once (« Oui » to every voice recognised, ADR 0057): one
+    `assign_speaker` each, or a merge when the person already has a voice, sharing a batch
+    so that they are undone and redone together. Never stored."""
+
+    kind: Literal["assign_speakers"] = "assign_speakers"
+    voices: list[AssignSpeaker] = Field(min_length=1)
+
+
 class SetPhase(BaseModel):
     """A chapter starts at this line: created if none does, otherwise its kind or title
     changed (what is left empty stays as it was; a new one takes the kind of the chapter it
@@ -150,9 +159,9 @@ AnyRequest = (
     | RestoreTurn
 )
 _REQUEST: TypeAdapter[AnyRequest] = TypeAdapter(Annotated[AnyRequest, Field(discriminator="kind")])
-Request = Annotated[AnyRequest | EditTexts, Field(discriminator="kind")]
+Request = Annotated[AnyRequest | EditTexts | AssignSpeakers, Field(discriminator="kind")]
 """What the page may ask: a stored correction, or several lines at once."""
-_ASKED: TypeAdapter[AnyRequest | EditTexts] = TypeAdapter(Request)
+_ASKED: TypeAdapter[AnyRequest | EditTexts | AssignSpeakers] = TypeAdapter(Request)
 
 
 def parse_request(payload: str) -> AnyRequest:
@@ -1067,164 +1076,79 @@ def add(
 ) -> CorrectedView:
     """Check a correction against the current corrected view, then record it. `version`:
     the « who said what » run the page showed when the user made it. `puts_back`: the
-    correction not carried over that it takes back (« oui », ADR 0097), answered with it."""
+    correction not carried over that it takes back (« oui », ADR 0097), answered with it.
+    Several at once (« Tout remplacer », « Oui » to every voice recognised) are recorded
+    as a batch, undone and redone together."""
     request = _ASKED.validate_python(raw)
+    match request:
+        case EditTexts():
+            items: list[AnyRequest] = [EditText(turn=x.turn, text=x.text) for x in request.lines]
+        case AssignSpeakers():
+            items = list(request.voices)
+            return _record(data, session_id, items, version=version, batch=True, unnamed=True)
+        case _:
+            return _record(data, session_id, [request], version=version, puts_back=puts_back)
+    if puts_back is not None:
+        raise CorrectionError("Une réplique ne se remet que depuis une correction à reprendre.")
+    return _record(data, session_id, items, version=version, batch=True)
+
+
+def _record(
+    data: DataDir,
+    session_id: str,
+    requests: list[AnyRequest],
+    *,
+    version: str | None = None,
+    puts_back: int | None = None,
+    batch: bool = False,
+    unnamed: bool = False,
+) -> CorrectedView:
+    """Every request checked against the same view, then all written, or none (P8).
+    `unnamed`: only voices without a name may be named (the voices recognised): a batch
+    that renamed a voice it also merges into would put a name on the wrong person (P3)."""
     view = build_view(data, session_id, recognise=False)
     conn = connect(data)
     try:
         space_id = _session_space(conn, session_id)
         if view is None:
             raise CorrectionError("Le transcript n'est pas encore prêt.")
-        labels = {s.label for s in view.speakers if s.label is not None}
-        person_id: int | None = None
-        anchor: tuple[float | None, float | None] = (None, None)
-        match request:
-            case AssignSpeaker():
-                if request.speaker not in labels:
-                    raise CorrectionError("Cette voix n'existe pas dans le transcript.")
-                for field in ("name", "character"):
-                    value = getattr(request, field)
-                    setattr(request, field, value.strip() if value and value.strip() else None)
-                if request.person_id is not None:
-                    person = spaces.get_person(conn, request.person_id)
-                    if person.space_id != space_id:
-                        raise CorrectionError(
-                            f"{person.name} n'appartient pas à l'espace de cette séance."
-                        )
-                    person_id = person.id
-                if request.character and request.person_id is None:
-                    raise CorrectionError("Un personnage est joué par une personne de l'espace.")
-                if request.person_id is not None and not request.character:
-                    # The same person as another voice: one voice the engine split in two
-                    # (P3), so they become one, as the user means (undone like any merge).
-                    same = next(
-                        (
-                            v
-                            for v in view.speakers
-                            if v.label not in (None, request.speaker)
-                            and v.person_id == request.person_id
-                            and not v.character
-                        ),
-                        None,
-                    )
-                    if same is not None and same.label is not None:
-                        request = MergeSpeakers(source=request.speaker, target=same.label)
-                        person_id = None
-            case RejectVoiceMatch():
-                if request.speaker not in labels:
-                    raise CorrectionError("Cette voix n'existe pas dans le transcript.")
-                person = spaces.get_person(conn, request.person_id)
-                if person.space_id != space_id:
-                    raise CorrectionError(
-                        f"{person.name} n'appartient pas à l'espace de cette séance."
-                    )
-            case MergeSpeakers():
-                if request.source not in labels or request.target not in labels:
-                    raise CorrectionError("Ces voix n'existent pas dans le transcript.")
-                if request.source == request.target:
-                    raise CorrectionError("Une voix ne se fusionne pas avec elle-même.")
-            case ReassignTurns():
-                count = len(view.turns)
-                if any(i < 0 or i >= count for i in request.turns):
-                    raise CorrectionError("Réplique introuvable.")
-                request.turns = sorted(set(request.turns))
-                if request.target is None:
-                    used = {
-                        json.loads(r[0]).get("target")
-                        for r in conn.execute(
-                            "SELECT payload FROM edit WHERE session_id = ? AND kind = ?",
-                            (session_id, EditKind.REASSIGN_TURNS.value),
-                        )
-                    }
-                    n = 1
-                    while f"{NEW_VOICE_PREFIX}{n}" in used:
-                        n += 1
-                    request.target = f"{NEW_VOICE_PREFIX}{n}"
-                elif request.target not in labels and not _created_voice(
-                    conn, session_id, request.target
-                ):
-                    raise CorrectionError("Cette voix n'existe pas dans le transcript.")
-                chosen = [view.turns[i] for i in request.turns]
-                starts = [t.start for t in chosen if t.start is not None]
-                ends = [t.end for t in chosen if t.end is not None]
-                anchor = (min(starts) if starts else None, max(ends) if ends else None)
-            case RestoreTurn():
-                if puts_back is None:
-                    raise CorrectionError(
-                        "Une réplique ne se remet que depuis une correction à reprendre."
-                    )
-                request.text = " ".join(request.text.split())
-                if not request.text:
-                    raise CorrectionError("Le texte d'une réplique ne peut pas être vide.")
-                if request.speaker is not None and request.speaker not in labels:
-                    raise CorrectionError("Cette voix n'existe pas dans le transcript.")
-                anchor = (request.start, request.end)
-            case EditText():
-                request.text, anchor = _checked_text(view, request.turn, request.text)
-            case EditTexts():
-                if puts_back is not None:
-                    raise CorrectionError(
-                        "Une réplique ne se remet que depuis une correction à reprendre."
-                    )
-                if len({line.turn for line in request.lines}) < len(request.lines):
-                    raise CorrectionError("Une même réplique est corrigée deux fois.")
-                for line in request.lines:
-                    line.text, _ = _checked_text(view, line.turn, line.text)
-            case SetPhase():
-                if request.turn < 0 or request.turn >= len(view.turns):
-                    raise CorrectionError("Réplique introuvable.")
-                if request.title is not None:
-                    request.title = " ".join(request.title.split())
-                current = next((p for p in view.phases if p.turn == request.turn), None)
-                if (
-                    current is not None
-                    and request.phase_kind in (None, current.kind)
-                    and (request.title in (None, current.title))
-                ):
-                    raise CorrectionError(
-                        "Un chapitre commence déjà ici."
-                        if request.phase_kind is None and request.title is None
-                        else "Ce chapitre est déjà ainsi."
-                    )
-                turn = view.turns[request.turn]
-                anchor = (turn.start, turn.end)
-            case RemovePhase():
-                if not any(p.turn == request.turn for p in view.phases):
-                    raise CorrectionError("Aucun chapitre ne commence à cette réplique.")
-                if view.turns[0].index == request.turn:
-                    raise CorrectionError(
-                        "Le chapitre qui ouvre la séance ne se retire pas : renommez-le ou "
-                        "changez son type."
-                    )
-                turn = view.turns[request.turn]
-                anchor = (turn.start, turn.end)
+        turns = [r.turn for r in requests if isinstance(r, EditText)]
+        if len(set(turns)) < len(turns):
+            raise CorrectionError("Une même réplique est corrigée deux fois.")
+        voices = [r.speaker for r in requests if isinstance(r, AssignSpeaker)]
+        if len(set(voices)) < len(voices):
+            raise CorrectionError("Une même voix est nommée deux fois.")
+        if unnamed and any(s.named for s in view.speakers if s.label in set(voices)):
+            raise CorrectionError("Une de ces voix a déjà un nom.")
+        named: dict[int, str] = {}  # person → the voice this batch names after them
+        written: list[tuple[AnyRequest, int | None, tuple[float | None, float | None]]] = []
+        for request in requests:
+            if (
+                isinstance(request, AssignSpeaker)
+                and request.person_id in named
+                and not request.character
+            ):
+                # Two voices of the batch for one person: one voice, as named alone (P3).
+                request = MergeSpeakers(source=request.speaker, target=named[request.person_id])
+            prepared = _prepare(conn, view, session_id, space_id, request, puts_back)
+            if (
+                isinstance(prepared[0], AssignSpeaker)
+                and prepared[0].person_id is not None
+                and not prepared[0].character  # a character stays a voice of its own
+            ):
+                named.setdefault(prepared[0].person_id, prepared[0].speaker)
+            written.append(prepared)
+        group = uuid.uuid4().hex if batch else None
         with conn:
             conn.execute("BEGIN IMMEDIATE")
             _guard(conn, session_id, view.run_id, version)
             if puts_back is not None:
                 _unanswered(conn, puts_back, view.run_id)
-            if isinstance(request, EditTexts):
-                batch = uuid.uuid4().hex
-                for line in request.lines:
-                    turn = view.turns[line.turn]
-                    conn.execute(
-                        "INSERT INTO edit (session_id, run_id, kind, payload, anchor_start_s,"
-                        " anchor_end_s, batch, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-                        (
-                            session_id,
-                            view.run_id,
-                            EditKind.EDIT_TEXT.value,
-                            EditText(turn=line.turn, text=line.text).model_dump_json(),
-                            turn.start,
-                            turn.end,
-                            batch,
-                            now_iso(),
-                        ),
-                    )
-            else:
+            for request, person_id, anchor in written:
                 cursor = conn.execute(
                     "INSERT INTO edit (session_id, run_id, kind, payload, person_id,"
-                    " anchor_start_s, anchor_end_s, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                    " anchor_start_s, anchor_end_s, batch, created_at)"
+                    " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
                     (
                         session_id,
                         view.run_id,
@@ -1233,6 +1157,7 @@ def add(
                         person_id,
                         anchor[0],
                         anchor[1],
+                        group,
                         now_iso(),
                     ),
                 )
@@ -1247,6 +1172,130 @@ def add(
     result = build_view(data, session_id)
     assert result is not None
     return result
+
+
+def _prepare(
+    conn: sqlite3.Connection,
+    view: CorrectedView,
+    session_id: str,
+    space_id: int,
+    request: AnyRequest,
+    puts_back: int | None,
+) -> tuple[AnyRequest, int | None, tuple[float | None, float | None]]:
+    """One correction checked against the view: what to write, its person, its time."""
+    labels = {s.label for s in view.speakers if s.label is not None}
+    person_id: int | None = None
+    anchor: tuple[float | None, float | None] = (None, None)
+    match request:
+        case AssignSpeaker():
+            if request.speaker not in labels:
+                raise CorrectionError("Cette voix n'existe pas dans le transcript.")
+            for field in ("name", "character"):
+                value = getattr(request, field)
+                setattr(request, field, value.strip() if value and value.strip() else None)
+            if request.person_id is not None:
+                person = spaces.get_person(conn, request.person_id)
+                if person.space_id != space_id:
+                    raise CorrectionError(
+                        f"{person.name} n'appartient pas à l'espace de cette séance."
+                    )
+                person_id = person.id
+            if request.character and request.person_id is None:
+                raise CorrectionError("Un personnage est joué par une personne de l'espace.")
+            if request.person_id is not None and not request.character:
+                # The same person as another voice: one voice the engine split in two
+                # (P3), so they become one, as the user means (undone like any merge).
+                same = next(
+                    (
+                        v
+                        for v in view.speakers
+                        if v.label not in (None, request.speaker)
+                        and v.person_id == request.person_id
+                        and not v.character
+                    ),
+                    None,
+                )
+                if same is not None and same.label is not None:
+                    request = MergeSpeakers(source=request.speaker, target=same.label)
+                    person_id = None
+        case RejectVoiceMatch():
+            if request.speaker not in labels:
+                raise CorrectionError("Cette voix n'existe pas dans le transcript.")
+            person = spaces.get_person(conn, request.person_id)
+            if person.space_id != space_id:
+                raise CorrectionError(f"{person.name} n'appartient pas à l'espace de cette séance.")
+        case MergeSpeakers():
+            if request.source not in labels or request.target not in labels:
+                raise CorrectionError("Ces voix n'existent pas dans le transcript.")
+            if request.source == request.target:
+                raise CorrectionError("Une voix ne se fusionne pas avec elle-même.")
+        case ReassignTurns():
+            count = len(view.turns)
+            if any(i < 0 or i >= count for i in request.turns):
+                raise CorrectionError("Réplique introuvable.")
+            request.turns = sorted(set(request.turns))
+            if request.target is None:
+                used = {
+                    json.loads(r[0]).get("target")
+                    for r in conn.execute(
+                        "SELECT payload FROM edit WHERE session_id = ? AND kind = ?",
+                        (session_id, EditKind.REASSIGN_TURNS.value),
+                    )
+                }
+                n = 1
+                while f"{NEW_VOICE_PREFIX}{n}" in used:
+                    n += 1
+                request.target = f"{NEW_VOICE_PREFIX}{n}"
+            elif request.target not in labels and not _created_voice(
+                conn, session_id, request.target
+            ):
+                raise CorrectionError("Cette voix n'existe pas dans le transcript.")
+            chosen = [view.turns[i] for i in request.turns]
+            starts = [t.start for t in chosen if t.start is not None]
+            ends = [t.end for t in chosen if t.end is not None]
+            anchor = (min(starts) if starts else None, max(ends) if ends else None)
+        case RestoreTurn():
+            if puts_back is None:
+                raise CorrectionError(
+                    "Une réplique ne se remet que depuis une correction à reprendre."
+                )
+            request.text = " ".join(request.text.split())
+            if not request.text:
+                raise CorrectionError("Le texte d'une réplique ne peut pas être vide.")
+            if request.speaker is not None and request.speaker not in labels:
+                raise CorrectionError("Cette voix n'existe pas dans le transcript.")
+            anchor = (request.start, request.end)
+        case EditText():
+            request.text, anchor = _checked_text(view, request.turn, request.text)
+        case SetPhase():
+            if request.turn < 0 or request.turn >= len(view.turns):
+                raise CorrectionError("Réplique introuvable.")
+            if request.title is not None:
+                request.title = " ".join(request.title.split())
+            current = next((p for p in view.phases if p.turn == request.turn), None)
+            if (
+                current is not None
+                and request.phase_kind in (None, current.kind)
+                and (request.title in (None, current.title))
+            ):
+                raise CorrectionError(
+                    "Un chapitre commence déjà ici."
+                    if request.phase_kind is None and request.title is None
+                    else "Ce chapitre est déjà ainsi."
+                )
+            turn = view.turns[request.turn]
+            anchor = (turn.start, turn.end)
+        case RemovePhase():
+            if not any(p.turn == request.turn for p in view.phases):
+                raise CorrectionError("Aucun chapitre ne commence à cette réplique.")
+            if view.turns[0].index == request.turn:
+                raise CorrectionError(
+                    "Le chapitre qui ouvre la séance ne se retire pas : renommez-le ou "
+                    "changez son type."
+                )
+            turn = view.turns[request.turn]
+            anchor = (turn.start, turn.end)
+    return request, person_id, anchor
 
 
 def _checked_text(
@@ -1507,21 +1556,21 @@ def redo(
     if redone:
         raise CorrectionError("Cette correction est déjà rétablie.")
     if row["batch"]:
-        # Made together (« Tout remplacer »): what of it is still undone comes back together.
+        # Made together: what this same Cmd-Z undid comes back together.
         view = build_view(data, session_id, run_id=row["run_id"], recognise=False)
         assert view is not None
         back = {e.id for e in view.edits if e.id in payloads and not e.redone}
         said = [" ".join(w.text for w in t.words) for t in view.turns]
-        lines = [
-            line
+        requests = [
+            r
             for i in sorted(back)
             # A line the version already says (carried over as such) has nothing to redo.
-            if said[(line := LineText.model_validate_json(payloads[i])).turn] != line.text
+            if not (
+                isinstance(r := parse_request(payloads[i]), EditText) and said[r.turn] == r.text
+            )
         ]
-        if not lines:
+        if not requests:
             raise CorrectionError("Cette correction est déjà rétablie.")
-        return add(
-            data, session_id, EditTexts(lines=lines).model_dump(), version=version or row["run_id"]
-        )
+        return _record(data, session_id, requests, version=version or row["run_id"], batch=True)
     # Its line numbers are those of its own version: replayed on that version only.
     return add(data, session_id, json.loads(row["payload"]), version=version or row["run_id"])

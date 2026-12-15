@@ -1,6 +1,6 @@
 # 0065 — Un assistant lit Coulisses par un pont MCP en lecture seule, livré dans l'app
 
-Statut : Acceptée (2026-10-29, schéma validé par l'utilisateur ; exploration du 2026-10-27, où l'utilisateur a choisi l'onglet « Connecteur », les deux options par espace et le masquage des noms au mieux ; précise 0001, 0034, 0040 et 0043 ; amendée le 2026-11-09 par l'utilisateur : lettres stables dans l'espace, outil `lister_espaces` noté au journal)
+Statut : Acceptée (2026-10-29, schéma validé par l'utilisateur ; exploration du 2026-10-27, où l'utilisateur a choisi l'onglet « Connecteur », les deux options par espace et le masquage des noms au mieux ; précise 0001, 0034, 0040 et 0043 ; amendée le 2026-11-09 par l'utilisateur : lettres stables dans l'espace, outil `lister_espaces` noté au journal). Précisée le 2026-12-14 par 0105 (la page d'un espace en tableau de bord, ses deux options du connecteur montrées en une réponse sur trois).
 
 ## Contexte
 L'utilisateur veut qu'un assistant (Claude Desktop, Claude Code ou un client MCP local sur Ollama) puisse **consommer les données de Coulisses, sans piloter l'app** : chercher et lire les séances. Le même outil doit servir chez les amis (ADR 0040).

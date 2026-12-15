@@ -6,6 +6,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { Badge } from "@astryxdesign/core/Badge";
 import { Banner } from "@astryxdesign/core/Banner";
 import { Button } from "@astryxdesign/core/Button";
 import { Heading } from "@astryxdesign/core/Heading";
@@ -41,7 +42,8 @@ import { ReviewSkeleton } from "../components/ReviewSkeleton.tsx";
 import { ExportButton } from "../components/ExportButton.tsx";
 import { SpeakerFocusBar } from "../components/SpeakerFocus.tsx";
 import { WhoSpeaks } from "../components/WhoSpeaks.tsx";
-import { VoicesMenu } from "../components/VoicesMenu.tsx";
+import { VoicesMenu, YesNo } from "../components/VoicesMenu.tsx";
+import { VoicesOffer } from "../components/VoicesOffer.tsx";
 import { ProvenanceDialog } from "../components/ProvenanceDialog.tsx";
 import {
   CorrectionsHistory,
@@ -64,15 +66,16 @@ import {
   RerunRunning,
 } from "../components/ProcessingOutline.tsx";
 import { StageList } from "../components/StageList.tsx";
+import { useEngines } from "../components/Engines.tsx";
+import { engineOf, waitsForUpdate } from "../engines.ts";
+import { SessionChips } from "../components/RecordingContext.tsx";
 import { AttendeesAsk } from "../components/AttendeesAsk.tsx";
 import {
   LanguageDownloadDialog,
-  LanguagePick,
   LanguageWait,
   SessionLanguage,
   useLanguages,
 } from "../components/Languages.tsx";
-import { labelOf, languageReady, languageWord, languageWorthShowing } from "../languages.ts";
 import {
   GiveToPanel,
   TranscriptView,
@@ -108,6 +111,10 @@ import {
   turnAt,
   speakerMarks,
   wordAt,
+  recognised,
+  askedTogether,
+  offerDue,
+  whoAsk,
 } from "../transcript.ts";
 import { finishingOver } from "../processing.ts";
 import { usePlayback } from "../usePlayback.ts";
@@ -136,8 +143,11 @@ export function SessionPage({
   tab: initialTab = null,
   projects = [],
   spaces = [],
+  onUpdateEngine,
 }: {
   id: string;
+  /** Opens the window that updates the engine (ADR 0100). */
+  onUpdateEngine: () => void;
   /** For the space's settings (« Jeu et personnages », ADR 0091). */
   spaces?: Space[];
   /** A measured time to open at (a search hit). */
@@ -161,6 +171,12 @@ export function SessionPage({
   const [lastSelected, setLastSelected] = useState<number | null>(null);
   const [giving, setGiving] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
+  const [voicesOpen, setVoicesOpen] = useState(false);
+  /** A voice was named on this page: in a space that does not recognise voices, the
+   *  offer to turn it on follows (ADR 0103). */
+  const [namedHere, setNamedHere] = useState(false);
+  /** An answer to a voice recognised is on its way: no second one meanwhile. */
+  const [answering, setAnswering] = useState(false);
   const [menuError, setMenuError] = useState<string | null>(null);
   const [stopProblem, setStopProblem] = useState<string | null>(null);
   // Said by the stop of the recording that just opened this page (P8).
@@ -520,6 +536,8 @@ export function SessionPage({
         const next = await api.addEdit(id, correction, viewRun);
         setView(next);
         setEditError(null);
+        if (correction.kind === "assign_speaker" || correction.kind === "assign_speakers")
+          setNamedHere(true);
         // Naming a voice after a person who already has one merges them: said on screen.
         const last = next.edits.at(-1);
         if (
@@ -540,6 +558,24 @@ export function SessionPage({
       }
     },
     [id, viewRun, refused, provisional],
+  );
+
+  /** No / yes to a voice recognised (ADR 0057): yes names it (a merge when that person
+   *  already has a voice), no is kept so the same question does not come back. */
+  const answerVoice = useCallback(
+    (voice: Speaker, yes: boolean) => {
+      const person = voice.proposal?.person_id;
+      if (!voice.label || person == null) return;
+      setAnswering(true);
+      void correct(
+        yes
+          ? { kind: "assign_speaker", speaker: voice.label, person_id: person }
+          : { kind: "reject_voice_match", speaker: voice.label, person_id: person },
+      )
+        .catch(() => undefined)
+        .finally(() => setAnswering(false));
+    },
+    [correct],
   );
 
   // Corrections not carried over to the version shown (ADR 0097): each one is taken back
@@ -631,6 +667,7 @@ export function SessionPage({
       editingTurn,
       setEditingTurn,
       nameVoice: (label: string) => nameVoiceRef.current(label),
+      answerVoice,
       theatre,
       selected,
       toggleSelected: (turn: number, extend: boolean) => {
@@ -675,6 +712,7 @@ export function SessionPage({
       toRedo,
       asking,
       answer,
+      answerVoice,
     ],
   );
 
@@ -837,6 +875,24 @@ export function SessionPage({
     return first ? [[first, v] as [Speaker, Speaker]] : [];
   });
 
+  // The voices recognised (ADR 0057): asked in the header, in the pile and on their lines,
+  // never named without a yes (P3).
+  const asked = recognised(voices, people);
+  const together = askedTogether(asked);
+  // The header asks one voice when it cannot ask several together.
+  const askOne = together.length < 2 ? (together[0] ?? asked[0]) : null;
+  // Offered once per space, after a naming, not while « Qui parle ? » is open.
+  const sessionSpace = spaces.find((s) => s.id === spaceId);
+  const offerSpace = offerDue(sessionSpace, namedHere, !!guide, voices) ? sessionSpace : null;
+  // « Oui » names them in one batch: all written or none, one Cmd-Z (ADR 0103).
+  const confirmAll = () => {
+    setAnswering(true);
+    return correct({
+      kind: "assign_speakers",
+      voices: together.map(({ voice, person }) => ({ speaker: voice.label!, person_id: person.id })),
+    }).finally(() => setAnswering(false));
+  };
+
   // « Qui parle ? » goes on to the next voice once one is named (or merged).
   const guided = guide
     ? (unfolded?.speakers.find((s) => s.label === guide.label) ?? null)
@@ -946,7 +1002,8 @@ export function SessionPage({
               ) : (
                 <span />
               )}
-              {session && languages && (
+              {/* Asked below while it waits for who was there: not twice. */}
+              {session && languages && !session.processing_starts_at && (
                 <SessionLanguage
                   session={session}
                   languages={languages}
@@ -1133,7 +1190,49 @@ export function SessionPage({
                       target: a.label!,
                     }).catch(() => undefined)
                   }
+                  open={voicesOpen}
+                  onOpenChange={setVoicesOpen}
+                  onAnswer={answerVoice}
+                  answering={answering}
                 />
+                {askOne && (
+                  <span className="cl-voices__ask">
+                    <span className="cl-voices__question">
+                      {askOne.merge
+                        ? `C'est aussi ${askOne.person.name} ?`
+                        : `C'est ${askOne.person.name} ?`}
+                    </span>
+                    <Badge label="Bêta" />
+                    <YesNo
+                      name={askOne.person.name}
+                      merge={askOne.merge}
+                      disabled={answering}
+                      onAnswer={(yes) => answerVoice(askOne.voice, yes)}
+                    />
+                  </span>
+                )}
+                {together.length > 1 && (
+                  <span className="cl-voices__ask">
+                    <span className="cl-voices__question">
+                      {whoAsk(together.map((r) => r.person.name))}
+                    </span>
+                    <Badge label="Bêta" />
+                    <Button
+                      size="sm"
+                      label="Une par une"
+                      clickAction={() => setVoicesOpen(true)}
+                    />
+                    <Button
+                      size="sm"
+                      variant="primary"
+                      icon={<Check size={15} strokeWidth={2.25} />}
+                      label="Oui"
+                      tooltip="Ces voix prennent ces noms"
+                      isDisabled={answering}
+                      clickAction={() => confirmAll().catch(() => undefined)}
+                    />
+                  </span>
+                )}
                 {view?.voices_problem && (
                   <span className="cl-voices__problem">
                     {view.voices_problem}
@@ -1272,13 +1371,8 @@ export function SessionPage({
               stopProblem={stopProblem}
               onAskStop={() => setMenuRequest("stop")}
               onAskDelete={() => setMenuRequest("session")}
-              onSaveAttendees={async (ids, unnamed) => {
-                try {
-                  await api.setAttendees(id, ids, unnamed);
-                } finally {
-                  await refresh();
-                }
-              }}
+              spaceName={sessionSpace?.name ?? "l'espace"}
+              onPeopleChanged={loadPeople}
               onLaunch={async () => {
                 await api.launch(id);
                 await refresh();
@@ -1294,6 +1388,7 @@ export function SessionPage({
               onSessionChanged={sessionChanged}
               onDownload={setToDownload}
               onLanguagesChanged={() => void reloadLanguages()}
+              onUpdateEngine={onUpdateEngine}
             />
           )}
           {detail && model && view && session && (
@@ -1452,6 +1547,7 @@ export function SessionPage({
                           s.state === "failed" ||
                           s.state === "stalled" ||
                           s.folder_missing ||
+                          s.provenance_unreadable ||
                           s.stale,
                       )) && (
                       <section>
@@ -1525,6 +1621,13 @@ export function SessionPage({
           onCorrect={correct}
           onAddGuest={editing.addGuest}
           onPeopleChanged={loadPeople}
+        />
+      )}
+      {offerSpace && (
+        <VoicesOffer
+          space={offerSpace}
+          voices={voices.filter((v) => v.named && v.person_id != null && !v.character)}
+          people={people}
         />
       )}
       <ProvenanceDialog
@@ -1714,55 +1817,6 @@ function RerunNotices({
   return <div className="cl-review__notice cl-review__notices">{notices}</div>;
 }
 
-/** « En français · Changer », in « Qui était là ? » (ADR 0072): the space's language, changed
- *  at once, the countdown left as it is. */
-function ImportLanguage({
-  session,
-  languages,
-  onChanged,
-  onDownload,
-}: {
-  session: Session;
-  languages: Language[];
-  onChanged: (session: Session) => void;
-  onDownload: (language: Language) => void;
-}) {
-  const [error, setError] = useState<string | null>(null);
-  const label = labelOf(languages, session.language);
-  return (
-    <div className="cl-ask__language">
-      <Text>{label ? `En ${languageWord(label)}` : "Langue plus prise en charge"}</Text>
-      <LanguagePick
-        languages={languages}
-        value={session.language}
-        title="Langue de la séance"
-        intro="Le compte à rebours continue : changer la langue ne le relance pas."
-        onPick={(l) =>
-          // Not here: chosen once its download is started; closed before, nothing changes.
-          languageReady(l)
-            ? api.setSessionLanguage(session.id, l.language).then(
-                (next) => {
-                  setError(null);
-                  onChanged(next);
-                },
-                (e: Error) => setError(e.message),
-              )
-            : onDownload(l)
-        }
-      >
-        <button type="button" className="cl-linkbtn">
-          Changer
-        </button>
-      </LanguagePick>
-      {error && (
-        <Text type="supporting" color="primary">
-          {error}
-        </Text>
-      )}
-    </div>
-  );
-}
-
 function ProcessingPanel({
   detail,
   finishing,
@@ -1770,7 +1824,8 @@ function ProcessingPanel({
   stopProblem,
   onAskStop,
   onAskDelete,
-  onSaveAttendees,
+  spaceName,
+  onPeopleChanged,
   onLaunch,
   transcriptError,
   onResume,
@@ -1780,8 +1835,10 @@ function ProcessingPanel({
   onSessionChanged,
   onDownload,
   onLanguagesChanged,
+  onUpdateEngine,
 }: {
   detail: SessionDetail;
+  onUpdateEngine: () => void;
   /** Just processed here, its review being read: the processing stays until it is. */
   finishing: boolean;
   people: Person[];
@@ -1790,8 +1847,9 @@ function ProcessingPanel({
   /** The confirmations of « ⋯ »: stop the processing (ADR 0070), delete the session. */
   onAskStop: () => void;
   onAskDelete: () => void;
-  /** An import waiting for its people present (ADR 0069): each change saved, then launched. */
-  onSaveAttendees: (ids: number[], unnamed: number | null) => Promise<void>;
+  spaceName: string;
+  /** A guest added while an import waits for its people present (ADR 0069). */
+  onPeopleChanged: () => Promise<void>;
   onLaunch: () => Promise<void>;
   transcriptError: string | null;
   onResume: (attendees?: number) => Promise<void>;
@@ -1804,6 +1862,13 @@ function ProcessingPanel({
   onLanguagesChanged: () => void;
 }) {
   const { session } = detail;
+  const [enginesError, setEnginesError] = useState<string | null>(null);
+  const { engines } = useEngines(setEnginesError);
+  const [choiceError, setChoiceError] = useState<string | null>(null);
+  const chosen = (next: Session) => {
+    setChoiceError(null);
+    onSessionChanged(next);
+  };
   const dev = useDevMode();
   const failed = session.job_state === "failed";
   const failedStage = detail.stages.find((s) => s.state === "failed");
@@ -1816,6 +1881,19 @@ function ProcessingPanel({
     finishing ||
     session.job_state === "queued" ||
     session.job_state === "running";
+  // Its engine is not on this Mac, the other is: never stuck (ADR 0100).
+  const fallback =
+    running &&
+    session.processing_waits_for &&
+    session.profile_editable &&
+    engineOf(engines ?? [], session)?.state === "to_install"
+      ? engines?.find((e) => e.ready)
+      : undefined;
+  // Its engine no longer processes until it is updated: the page is that, and who was there
+  // is asked after.
+  const updating = running && waitsForUpdate(session);
+  const turning =
+    running && !session.processing_waits_for && !session.processing_starts_at;
   const attributed = detail.stages.some(
     (s) => s.stage === "attribute" && s.state === "succeeded",
   );
@@ -1848,8 +1926,24 @@ function ProcessingPanel({
     <main className="cl-processing">
       {/* Under the discs while they turn; here when there are none (on battery, waiting
           for a language, stopped). */}
-      {stopProblem && !(running && !session.processing_waits_for) && (
+      {stopProblem && !turning && (
         <StopNote problem={stopProblem} />
+      )}
+      {enginesError && !engines && running && !turning && (
+        <Banner
+          status="warning"
+          title="Les moteurs n'ont pas pu être lus"
+          description={enginesError}
+        />
+      )}
+      {choiceError && (
+        <Banner
+          status="error"
+          title="Refusé"
+          description={choiceError}
+          isDismissable
+          onDismiss={() => setChoiceError(null)}
+        />
       )}
       {gone && (
         <Banner
@@ -1861,27 +1955,28 @@ function ProcessingPanel({
       {!gone && session.job_state === null && (
         <NotProcessed detail={detail} onProcess={onProcess} />
       )}
-      {running && session.processing_starts_at && (
+      {running && !updating && session.processing_starts_at && (
         <AttendeesAsk
           session={session}
           people={people}
           startsAt={session.processing_starts_at}
-          onSave={onSaveAttendees}
+          spaceName={spaceName}
+          onChanged={onSessionChanged}
+          onPeopleChanged={onPeopleChanged}
           onLaunch={onLaunch}
-          language={
-            languages &&
-            languageWorthShowing(languages, session.language) && (
-              <ImportLanguage
-                session={session}
-                languages={languages}
-                onChanged={onSessionChanged}
-                onDownload={onDownload}
-              />
-            )
-          }
-        />
+        >
+          <SessionChips
+            session={session}
+            languages={languages}
+            engines={engines}
+            intro="Le compte à rebours continue : changer la langue ne le relance pas."
+            onChanged={chosen}
+            onError={setChoiceError}
+            onDownload={onDownload}
+          />
+        </AttendeesAsk>
       )}
-      {running && session.processing_waits_for && (
+      {running && !updating && session.processing_waits_for && (
         <LanguageWait
           session={session}
           wait={session.processing_waits_for}
@@ -1891,8 +1986,24 @@ function ProcessingPanel({
           onStopped={onLanguagesChanged}
         />
       )}
-      {running && !session.processing_waits_for && (
-        // Waiting for what this Mac lacks: the page is that, stopping stays in « … ».
+      {fallback && (
+        <div className="cl-asking__actions">
+          <Button
+            label={`Traiter avec le moteur ${fallback.label.toLocaleLowerCase("fr")}`}
+            clickAction={() =>
+              api
+                .setSessionEngine(session.id, fallback.profile)
+                .then(chosen, (e: Error) => setChoiceError(e.message))
+            }
+          />
+        </div>
+      )}
+      {updating && (
+        <ProcessingOutline detail={detail} onStop={onAskStop} onUpdateEngine={onUpdateEngine} />
+      )}
+      {turning && (
+        // Waiting for what this Mac lacks, or for who was there: the page is that, nothing
+        // runs yet; stopping stays in « … ».
         <ProcessingOutline detail={detail} stopProblem={stopProblem} onStop={onAskStop} />
       )}
       {failed && !gone && session.processing_stopped && (
@@ -2016,7 +2127,7 @@ function ProcessingPanel({
           something stopped, to see where. */}
       {(dev ||
         failed ||
-        detail.stages.some((s) => s.state === "stalled" || s.stale)) && (
+        detail.stages.some((s) => s.state === "stalled" || s.stale || s.provenance_unreadable)) && (
         <StageList
           stages={detail.stages}
           onShowProvenance={onShowProvenance}

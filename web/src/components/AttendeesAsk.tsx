@@ -1,200 +1,136 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { Button } from "@astryxdesign/core/Button";
-import { CheckboxInput } from "@astryxdesign/core/CheckboxInput";
 import { Heading } from "@astryxdesign/core/Heading";
-import { IconButton } from "@astryxdesign/core/IconButton";
-import { Minus, Plus } from "lucide-react";
 import { Text } from "@astryxdesign/core/Text";
+import { Tooltip } from "@astryxdesign/core/Tooltip";
 import type { Person, Session } from "../api.ts";
 import { plural } from "../format.ts";
-import { attendeesOf, secondsLeft, waitLeft } from "../processing.ts";
+import { secondsLeft, waitLeft } from "../processing.ts";
+import { AttendeesSheet, Counter, Faces, useAttendees, whoSaid } from "./AttendeesSheet.tsx";
 
-/** « Qui était là ? », above the processing of an import that waits for its people present
- *  (ADR 0069): first how many, with − and +; naming them is a choice (« Nommer les
- *  présents »), the others staying unnamed. They become the minimum of voices (P3). Each change is saved at once, so the
- *  processing that starts by itself when the wait is over takes them too: one save after the
- *  other, the last state always the one kept. What is shown follows the session (changed
- *  above the title too, or put back after a failed save). Launched with them, or without
- *  (which unchecks them). */
+/** « Qui était là ? », the page of an import that waits for its people present (ADR 0069),
+ *  drawn as the recording: how many, in big, with − and +; the places, which open the same
+ *  sheet to name them; its language and engine; then the launch. They become the minimum of
+ *  voices (P3). Each change is saved at once, so the processing that starts by itself when
+ *  the wait is over takes them too. */
 export function AttendeesAsk({
   session,
   people,
+  spaceName,
   startsAt,
-  onSave,
+  onChanged,
+  onPeopleChanged,
   onLaunch,
-  language,
+  children,
 }: {
   session: Session;
+  /** Everyone of the space, archived ones too. */
   people: Person[];
+  spaceName: string;
   /** When the processing starts by itself (ISO time), measured by the service. */
   startsAt: string;
-  /** Saves who was there (PUT /presents), then reads the session again, even on failure. */
-  onSave: (ids: number[], unnamed: number | null) => Promise<void>;
+  onChanged: (session: Session) => void;
+  onPeopleChanged: () => Promise<void>;
   onLaunch: () => Promise<void>;
-  /** Its language and the way to change it (ADR 0072), when it has something to say. */
-  language?: ReactNode;
+  /** Its language and engine, when there is a choice (ADR 0072, 0100). */
+  children?: ReactNode;
 }) {
-  const [ids, setIds] = useState<number[]>(session.attendee_ids);
-  const [count, setCount] = useState(
-    session.attendee_ids.length + (session.unnamed_attendees ?? 0),
-  );
-  const [naming, setNaming] = useState(session.attendee_ids.length > 0);
   const [error, setError] = useState<string | null>(null);
-  // The saves, in order; none waiting: what is shown is the session's.
-  const queue = useRef<Promise<void>>(Promise.resolve());
-  const waiting = useRef(0);
-  // Bumped once no save waits any more: what is shown goes back to the session's, even when
-  // the last save was refused and the session did not change.
-  const [settled, setSettled] = useState(0);
-  const savedIds = session.attendee_ids.join();
-  // What was last asked, read by each click: two quick clicks add two (no stale render).
-  const latest = useRef({ ids, count });
-  useEffect(() => {
-    if (waiting.current > 0) return;
-    const fromSession = {
-      ids: session.attendee_ids,
-      count: session.attendee_ids.length + (session.unnamed_attendees ?? 0),
-    };
-    latest.current = fromSession;
-    setIds(fromSession.ids);
-    setCount(fromSession.count);
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- the ids, by value
-  }, [savedIds, session.unnamed_attendees, settled]);
+  const [sheet, setSheet] = useState(false);
+  const attendees = useAttendees(
+    session,
+    (next) => {
+      setError(null);
+      onChanged(next);
+    },
+    setError,
+  );
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     const timer = window.setInterval(() => setNow(Date.now()), 1000);
     return () => window.clearInterval(timer);
   }, []);
-  const shown = people.filter(
-    (p) => !p.archived || session.attendee_ids.includes(p.id),
-  );
-  const left = secondsLeft(startsAt, now);
-  const act = async (what: () => Promise<void>) => {
-    setError(null);
+  if (!attendees) return null;
+  const left = waitLeft(secondsLeft(startsAt, now));
+  const shown = people.filter((p) => !p.archived || session.attendee_ids.includes(p.id));
+  /** Never launched with other people than those shown: a refused save stops here, said. */
+  const launch = async (save: () => Promise<boolean>) => {
+    if (!(await save())) return;
     try {
-      await what();
+      await onLaunch();
     } catch (e) {
       setError((e as Error).message);
     }
   };
-  /** Saved after those before it; its failure is said, and the session read again. */
-  const save = (nextIds: number[], nextCount: number) => {
-    const next = attendeesOf(nextCount, nextIds);
-    waiting.current += 1;
-    const done = queue.current.then(() => onSave(next.ids, next.unnamed));
-    queue.current = done
-      .catch(() => undefined)
-      .finally(() => {
-        waiting.current -= 1;
-        if (waiting.current === 0) setSettled((n) => n + 1);
-      });
-    return done;
-  };
-  const change = (
-    make: (was: { ids: number[]; count: number }) => {
-      ids: number[];
-      count: number;
-    },
-  ) => {
-    const asked = make(latest.current);
-    const next = attendeesOf(asked.count, asked.ids);
-    latest.current = { ids: next.ids, count: next.count };
-    setIds(next.ids);
-    setCount(next.count);
-    void act(() => save(next.ids, next.count));
-  };
   return (
-    <section className="cl-ask cl-attendeesask">
-      <Heading level={3}>Qui était là ?</Heading>
-      <Text color="secondary">
-        Au moins autant de voix seront cherchées. {waitLeft(left, count)}
-      </Text>
-      <div className="cl-attendeesask__stepper" role="group" aria-label="Nombre de présents">
-        <IconButton
-          label="Un présent de moins"
-          icon={<Minus size={16} strokeWidth={1.75} />}
-          variant="secondary"
-          size="sm"
-          isDisabled={count <= ids.length}
-          onClick={() => change((was) => ({ ...was, count: was.count - 1 }))}
-        />
-        <span className="cl-attendeesask__value" aria-live="polite">
-          {count ? plural(count, "présent", "présents") : "Aucun présent"}
-        </span>
-        <IconButton
-          label="Un présent de plus"
-          icon={<Plus size={16} strokeWidth={1.75} />}
-          variant="secondary"
-          size="sm"
-          onClick={() => change((was) => ({ ...was, count: was.count + 1 }))}
-        />
+    <section className="cl-asking" aria-labelledby="cl-asking-title">
+      <Heading level={2} id="cl-asking-title">
+        Qui était là ?
+      </Heading>
+      <div className="cl-rec__who">
+        <Counter attendees={attendees} size="lg" />
+        <Tooltip
+          content={
+            <span className="cl-rec__tip">
+              Dire qui était là
+              <small>{whoSaid(attendees, shown)}</small>
+            </span>
+          }
+          placement="below"
+        >
+          <button
+            type="button"
+            className="cl-pile cl-rec__faces"
+            aria-label={`Dire qui était là : ${whoSaid(attendees, shown)}`}
+            onClick={() => setSheet(true)}
+          >
+            <Faces attendees={attendees} people={shown} max={6} />
+          </button>
+        </Tooltip>
       </div>
-      {shown.length > 0 &&
-        (naming || ids.length > 0 ? (
-          <div className="cl-checklist cl-checklist--columns">
-            {shown.map((p) => (
-              <CheckboxInput
-                key={p.id}
-                label={p.name}
-                description={
-                  p.kind === "guest" ? "invité" : (p.role ?? undefined)
-                }
-                value={ids.includes(p.id)}
-                onChange={(checked) =>
-                  change((was) => ({
-                    ids: checked
-                      ? [...was.ids, p.id]
-                      : was.ids.filter((x) => x !== p.id),
-                    count: was.count,
-                  }))
-                }
-              />
-            ))}
-          </div>
-        ) : (
-          <div>
-            <Button
-              label="Nommer les présents"
-              variant="ghost"
-              size="sm"
-              onClick={() => setNaming(true)}
-            />
-          </div>
-        ))}
-      {language}
-      <div className="cl-ask__actions">
+      <div className="cl-rec__context cl-asking__chips">{children}</div>
+      <div className="cl-asking__actions">
         <Button
           label={
-            count
-              ? `Lancer avec ${plural(count, "présent", "présents")}`
+            attendees.count
+              ? `Lancer avec ${plural(attendees.count, "présent", "présents")}`
               : "Lancer le traitement"
           }
           variant="primary"
-          clickAction={() =>
-            act(async () => {
-              await save(latest.current.ids, latest.current.count);
-              await onLaunch();
-            })
-          }
+          size="lg"
+          clickAction={() => launch(attendees.save)}
         />
-        {count > 0 && (
+        {attendees.count > 0 && (
           <Button
             label="Lancer sans"
             variant="ghost"
-            clickAction={() =>
-              act(async () => {
-                await save([], 0);
-                await onLaunch();
-              })
-            }
+            size="lg"
+            clickAction={() => launch(attendees.none)}
           />
         )}
       </div>
-      {error && (
-        <Text as="p" color="primary" type="supporting">
-          {error}
-        </Text>
+      <span className="cl-asking__left">{left}</span>
+      {error && !sheet && (
+        <div role="alert">
+          <Text as="p" color="primary" type="supporting">
+            {error}
+          </Text>
+        </div>
       )}
+      <AttendeesSheet
+        isOpen={sheet}
+        onClose={() => setSheet(false)}
+        session={session}
+        spaceName={spaceName}
+        people={shown}
+        known={people}
+        attendees={attendees}
+        past
+        left={left}
+        error={error}
+        onPeopleChanged={onPeopleChanged}
+        onError={setError}
+      />
     </section>
   );
 }

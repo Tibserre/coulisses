@@ -165,9 +165,11 @@ class Processor:
         keep_awake: KeepAwake | None = None,
         after_chain: Callable[[str], None] | None = None,
         waits_for: Callable[[str, str], jobs.WaitsFor | None] | None = None,
+        chain_for: Callable[[str], ChainConfig] | None = None,
     ) -> None:
-        """`waits_for(profile, language)`: what a processing in that language waits for
-        (`languages.waits_for` on the models of `models` by default)."""
+        """`chain_for(profile)`: the chain of the engine a job runs with (ADR 0100); by default
+        `chain` for them all. `waits_for(profile, language)`: what a processing in that
+        language waits for (`languages.waits_for` on the models of `models` by default)."""
         self.data = data
         self._waits_for: Callable[[str, str], jobs.WaitsFor | None] = (
             waits_for or self._models_waits_for
@@ -177,7 +179,11 @@ class Processor:
         # The Mac does not go to sleep while a job runs (spec §7.4); none in tests.
         self.keep_awake = keep_awake
         self.model_client: ModelClient = model_client or OllamaClient()
-        self.chain = chain
+
+        def same_chain(_: str) -> ChainConfig:
+            return chain
+
+        self._chain_for: Callable[[str], ChainConfig] = chain_for or same_chain
         self.models = models
         self._engine_stage = engine_stage
         self._engine_cancel = engine_cancel
@@ -206,6 +212,7 @@ class Processor:
         # Models installed while the app was closed: what waited for them goes. A failure
         # here never stops the service: said, and seen again at the next download.
         self.after_install()
+        self.foresee_updates()
         self.see_writer_again()
         self._thread = threading.Thread(target=self._loop, name="coulisses-processing")
         self._thread.start()
@@ -235,6 +242,34 @@ class Processor:
             log.exception("releasing the jobs waiting for a model")
             self.release_error = f"{type(exc).__name__} : {exc}"
 
+    def foresee_updates(self) -> None:
+        """The processings that wait for the people present say at once that they wait for
+        the update of their engine, without waiting to be claimed: nobody is asked who was
+        there before. A failure is logged only: it is seen again when the job is claimed."""
+        conn = connect(self.data)
+        try:
+            held = False
+            for job in jobs.unforeseen_jobs(conn):
+                assert isinstance(job.params, jobs.ChainParams)
+                waits = self._waits_for(job.params.profile, job.params.language)
+                if waits is not None and waits.engine_update:
+                    jobs.set_waits(
+                        conn,
+                        job.id,
+                        waits,
+                        language=job.params.language,
+                        profile=job.params.profile,
+                    )
+                    held = True
+            if held:
+                # A download that ended between the check and the wait did not see it. Its
+                # failure is said by the service.
+                self.after_install()
+        except Exception:
+            log.exception("seeing which processings wait for the update of their engine")
+        finally:
+            conn.close()
+
     def release_waiting(self) -> None:
         """The jobs waiting for a model, or for another language, seen again: those that
         can now run go back in their turn; the others say what they still wait for (a model
@@ -246,7 +281,13 @@ class Processor:
                 assert isinstance(job.params, jobs.ChainParams)
                 waits = self._waits_for(job.params.profile, job.params.language)
                 if waits != job.params.waits_for_models:
-                    jobs.set_waits(conn, job.id, waits, language=job.params.language)
+                    jobs.set_waits(
+                        conn,
+                        job.id,
+                        waits,
+                        language=job.params.language,
+                        profile=job.params.profile,
+                    )
                 released = released or waits is None
         finally:
             conn.close()
@@ -526,6 +567,12 @@ class Processor:
             finally:
                 conn.close()
             return ChainJobResult(error=None, held=True)
+        if job.params.starts_at is not None:
+            conn = connect(self.data)
+            try:
+                jobs.begin(conn, job.id)
+            finally:
+                conn.close()
         try:
             # The microphone with the computer's sound, for a meeting online (ADR 0032).
             audio, mix = mixing.processing_input(self.data, job.session_id)
@@ -686,8 +733,9 @@ class Processor:
                 conn.close()
             return prov, used
 
+        chain = self._chain_for(params.profile)
         runs = run_chain(
-            self.chain,
+            chain,
             ChainInput(
                 audio=audio,
                 attendees=params.attendees,
@@ -707,7 +755,7 @@ class Processor:
                 error=f"Étape « {label} » en échec : "
                 f"{said or error_summary(first.provenance) or 'erreur inconnue'}"
             )
-        missing = [s.value for s in planned_stages(self.chain) if not _ran(runs, s)]
+        missing = [s.value for s in planned_stages(chain) if not _ran(runs, s)]
         if missing:
             return ChainJobResult(error=f"Étapes non lancées : {', '.join(missing)}")
         try:
@@ -810,7 +858,19 @@ class Processor:
                     ),
                 )
             return None
-        prov = read_provenance(folder) if folder.is_dir() else None
+        try:
+            prov = read_provenance(folder) if folder.is_dir() else None
+        except (OSError, ValueError) as exc:
+            # It ended (it has a provenance), but nothing says how: made again by its job,
+            # rather than preventing the application from starting.
+            log.error("provenance of run %s unreadable: %s", run_id, exc)
+            with conn:
+                conn.execute(
+                    "UPDATE run SET status = 'failed', finished_at = ?, error_summary = ?"
+                    " WHERE id = ?",
+                    (now_iso(), "Le fichier qui décrit cette exécution est abîmé", run_id),
+                )
+            return None
         if prov is None and not (folder / "spec.json").is_file():
             with conn:
                 conn.execute(

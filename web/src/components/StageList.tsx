@@ -99,7 +99,12 @@ export function StageList({
                 Le dossier de cette étape est introuvable : a-t-il été supprimé dans le Finder ?
               </Text>
             )}
-            {dev && (s.state === "succeeded" || s.state === "failed") && s.run_id && !s.folder_missing && (
+            {s.provenance_unreadable && (
+              <Text as="p" type="supporting">
+                Un fichier de cette étape est abîmé : sa durée et le détail du calcul ne peuvent plus être lus.
+              </Text>
+            )}
+            {dev && (s.state === "succeeded" || s.state === "failed") && s.run_id && !s.folder_missing && !s.provenance_unreadable && (
               <div>
                 <Button label="Provenance" variant="ghost" size="sm" onClick={() => onShowProvenance(s)} />
               </div>

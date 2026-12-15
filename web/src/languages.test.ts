@@ -169,6 +169,7 @@ test("a waiting processing says what it waits for", () => {
     download_bytes: 1_260_000_000,
     missing_environments: [],
     altered_models: [],
+    engine_update: false,
   };
   assert.equal(
     waitWords(wait, language({})).title,

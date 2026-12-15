@@ -1,11 +1,13 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Text } from "@astryxdesign/core/Text";
 import { Button } from "@astryxdesign/core/Button";
 import { Check, PenLine, Star, TriangleAlert } from "lucide-react";
 import { api, type Preview, type Rerun, type SessionDetail } from "../api.ts";
 import { formatClock } from "../format.ts";
 import { outlineRows } from "../outline.ts";
-import { lineSlides, processingDiscs, shownMinutes, stepValue } from "../processing.ts";
+import { lineOf, lineSlides, processingDiscs, rollDigits, shownMinutes, stepValue } from "../processing.ts";
+import { engineOf } from "../engines.ts";
+import { useEngines } from "./Engines.tsx";
 import { RERUN_DOING } from "../versions.ts";
 import { KIND_LABEL } from "../transcript.ts";
 
@@ -18,6 +20,36 @@ export function StopNote({ problem }: { problem: string }) {
       <TriangleAlert size={16} strokeWidth={1.75} aria-hidden />
       <span>{problem}</span>
     </p>
+  );
+}
+
+/** A number that turns like a counter when it changes: each digit that changed rolls, the
+ *  old one going down and the new one coming from above: the minutes only count down. */
+function Rolling({ value }: { value: number }) {
+  const [shown, setShown] = useState({ now: value, was: value, turn: 0 });
+  if (shown.now !== value) setShown({ now: value, was: shown.now, turn: shown.turn + 1 });
+  const settle = () => setShown((s) => (s.was === s.now ? s : { ...s, was: s.now }));
+  return (
+    <span className="cl-roll">
+      <span className="cl-sr-only">{value}</span>
+      {rollDigits(shown.now, shown.was).map((d, i, all) =>
+        d.now === d.was ? (
+          <span key={all.length - i} aria-hidden>
+            {d.now}
+          </span>
+        ) : (
+          <span
+            key={`${all.length - i}-${shown.turn}`}
+            className="cl-roll__digit"
+            aria-hidden
+            onAnimationEnd={(e) => e.target === e.currentTarget.lastElementChild && settle()}
+          >
+            <span>{d.was}</span>
+            <span>{d.now}</span>
+          </span>
+        ),
+      )}
+    </span>
   );
 }
 
@@ -89,18 +121,28 @@ function ProcessingTime({
     /** When the minutes shown last changed. */
     at: number;
   } | null>(null);
+  const [unread, setUnread] = useState(false);
+  const { engines } = useEngines(useCallback(() => setUnread(true), []));
+  // Nothing learned yet and the engine's own time on its way: no minutes to slide from.
+  // Unread: about ten minutes per hour, as before.
+  const timing =
+    engines === null && !unread && detail.stages.some((s) => detail.pace?.[s.stage as keyof typeof detail.pace] === undefined);
   const discs = processingDiscs(
     detail.stages,
     detail.source?.duration_s ?? null,
     shown.current,
     detail.pace,
+    undefined,
+    engineOf(engines ?? [], detail.session)?.minutes_per_audio_hour,
   );
   const was = shown.current?.minutes ?? null;
-  const minutes = shownMinutes(
-    was,
-    discs.minutesLeft,
-    shown.current ? (Date.now() - shown.current.at) / 1000 : Infinity,
-  );
+  const minutes = timing
+    ? null
+    : shownMinutes(
+        was,
+        discs.minutesLeft,
+        shown.current ? (Date.now() - shown.current.at) / 1000 : Infinity,
+      );
   // Said once where the minutes are heading, not at each step of their slide.
   const target =
     was === null || discs.minutesLeft === null ? minutes : Math.min(was, discs.minutesLeft);
@@ -110,13 +152,11 @@ function ProcessingTime({
   });
   const since = useSince(detail.session.processing_started_at);
   const queued = detail.session.job_state === "queued";
-  const line = discs.joining ? 1 : Math.min(discs.text, discs.voices);
+  const line = lineOf(discs);
   const sliding = lineSlides(line, discs.textRunning || discs.voicesRunning);
   const step = (share: number, running: boolean): StepState =>
     share >= 1 ? "done" : running || share > 0 ? "run" : "todo";
-  const say = detail.session.processing_starts_at
-    ? "Il attend les présents, juste au-dessus."
-    : queued
+  const say = queued
       ? "En file : un autre traitement passe d'abord."
       : discs.stalled
         ? `Une étape ne donne plus de nouvelles depuis un moment : elle s'est peut-être arrêtée. Le détail des étapes est ${rerun ? "dans « ⋯ › Versions… »" : "ci-dessous"}.`
@@ -142,12 +182,16 @@ function ProcessingTime({
       <span className="cl-sr-only" role="status">
         {heard}
       </span>
-      {minutes !== null && (
-        <div className="cl-time__big" data-words={discs.joining || undefined}>
+      {(minutes !== null || timing) && (
+        <div
+          className="cl-time__big"
+          data-words={discs.joining || undefined}
+          data-timing={timing || undefined}
+        >
           <div className="cl-time__layer" data-minutes aria-hidden={discs.joining}>
             <span className="cl-time__label">Il reste environ</span>
-            <span className="cl-time__number" key={minutes}>
-              {minutes} min
+            <span className="cl-time__number">
+              {minutes !== null && <Rolling value={minutes} />} min
             </span>
           </div>
           <div className="cl-time__layer" data-words aria-hidden={!discs.joining}>
@@ -185,6 +229,29 @@ function ProcessingTime({
   );
 }
 
+/** The same page before anything can start (ADR 0100): what it waits for in place of the
+ *  time, the three steps to come, one way out. */
+function UpdateWait({ onUpdate }: { onUpdate: () => void }) {
+  return (
+    <div className="cl-time" data-waiting>
+      <div className="cl-time__big" data-words role="status">
+        <div className="cl-time__layer" data-words>
+          <span className="cl-time__label">Cette séance attend</span>{" "}
+          <span className="cl-time__number">la mise à jour du moteur</span>
+        </div>
+      </div>
+      <div className="cl-time__steps">
+        <Step name="Le texte" state="todo" />
+        <Step name="Les voix" state="todo" />
+        <Step name="Qui a dit quoi" state="todo" />
+      </div>
+      <div className="cl-time__update">
+        <Button label="Mettre à jour le moteur" variant="primary" onClick={onUpdate} />
+      </div>
+    </div>
+  );
+}
+
 /** A rerun under way (ADR 0066, 0096): the time in big, above the version shown, which
  *  stays until the new one is complete. */
 export function RerunRunning({
@@ -212,10 +279,13 @@ export function ProcessingOutline({
   detail,
   stopProblem = null,
   onStop,
+  onUpdateEngine,
 }: {
   detail: SessionDetail;
   stopProblem?: string | null;
   onStop: () => void;
+  /** It waits for its engine's update: opens its window. */
+  onUpdateEngine?: () => void;
 }) {
   const [outline, setOutline] = useState<Preview | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -271,7 +341,11 @@ export function ProcessingOutline({
       className="cl-outline"
       aria-label="La séance en cours de traitement"
     >
-      <ProcessingTime detail={detail} stopProblem={stopProblem} onStop={onStop} />
+      {onUpdateEngine ? (
+        <UpdateWait onUpdate={onUpdateEngine} />
+      ) : (
+        <ProcessingTime detail={detail} stopProblem={stopProblem} onStop={onStop} />
+      )}
       {error && (
         <Text type="supporting">L'aperçu n'a pas pu être lu : {error}</Text>
       )}

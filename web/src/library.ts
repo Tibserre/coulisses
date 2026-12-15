@@ -6,10 +6,13 @@ import { formatDay } from "./retention.ts";
 export type Route =
   | { page: "home" }
   | { page: "session"; id: string; at: number | null; tab: "summary" | null }
-  | { page: "space"; id: number }
+  | { page: "space"; id: number; part: SpacePart | null }
   | { page: "actions"; ref: string | null }
   | { page: "recording" }
   | { page: "settings"; part: string | null };
+
+/** A space's detail pages, opened from its tiles (`#/espaces/3/glossaire`). */
+export type SpacePart = "personnes" | "glossaire" | "projets";
 
 /** `#/seance/<id>?t=12.5` opens a session at a measured time (a search hit). */
 export function parseRoute(hash: string): Route {
@@ -25,8 +28,8 @@ export function parseRoute(hash: string): Route {
       tab: params.get("onglet") === "resume" ? "summary" : null,
     };
   }
-  const space = /^#\/espaces\/(\d+)/.exec(path);
-  if (space) return { page: "space", id: Number(space[1]) };
+  const space = /^#\/espaces\/(\d+)(?:\/(personnes|glossaire|projets))?/.exec(path);
+  if (space) return { page: "space", id: Number(space[1]), part: (space[2] as SpacePart | undefined) ?? null };
   if (path.startsWith("#/enregistrement")) return { page: "recording" };
   if (path.startsWith("#/reglages")) return { page: "settings", part: params.get("onglet") };
   const actions = /^#\/actions(?:\/([^/?#]+))?/.exec(path);
@@ -57,24 +60,39 @@ export function shortDay(iso: string): string {
 }
 
 /** What a group of the side column shows at first: the `limit` latest, and any other one
- *  that must stay in sight (open, recording, processing, failed). */
+ *  that must stay in sight (the one open). */
 export function visibleSessions<T>(list: T[], limit: number, pinned: (s: T) => boolean): T[] {
   return list.filter((s, i) => i < limit || pinned(s));
 }
 
-export type SessionDot = "recording" | "processing" | "failed" | null;
+export type UnderWayKind = "recording" | "processing" | "waiting" | "failed";
 
-/** The one mark a session carries in the side column, when something is going on. */
-export function sessionDot(
-  s: Pick<Session, "job_state" | "duration_s"> & { processing_stopped?: boolean },
+/** What goes on with a session, or null. */
+export function underWay(
+  s: Pick<Session, "id" | "job_state"> & { processing_stopped?: boolean },
   recording: string | null,
-  id: string,
-): SessionDot {
-  if (recording === id) return "recording";
-  if (s.job_state === "queued" || s.job_state === "running") return "processing";
-  // Stopped by the user (ADR 0070): not an error, no red dot.
+): UnderWayKind | null {
+  if (recording === s.id) return "recording";
+  if (s.job_state === "running") return "processing";
+  if (s.job_state === "queued") return "waiting";
+  // Stopped by the user (ADR 0070): not an error.
   if (s.job_state === "failed" && !s.processing_stopped) return "failed";
   return null;
+}
+
+const UNDER_WAY_ORDER: UnderWayKind[] = ["recording", "processing", "waiting", "failed"];
+
+/** « En cours », at the head of the column: what records first, then what is processed, what
+ *  waits, what failed; the most recent first in each. */
+export function sessionsUnderWay(
+  sessions: Session[],
+  recording: string | null,
+): { session: Session; kind: UnderWayKind }[] {
+  const rows = [...sessions].sort(byDate).flatMap((session) => {
+    const kind = underWay(session, recording);
+    return kind ? [{ session, kind }] : [];
+  });
+  return UNDER_WAY_ORDER.flatMap((kind) => rows.filter((r) => r.kind === kind));
 }
 
 /** A file being imported: its name, how much is sent, and the space it goes to. */
@@ -153,6 +171,54 @@ export function rememberSpace(id: number): void {
   }
 }
 
+/** The space the side column shows (ADR 0106), this browser only. */
+const COLUMN_KEY = "coulisses.colonne.espace";
+
+export function rememberedColumn(): number | null {
+  try {
+    const id = Number(localStorage.getItem(COLUMN_KEY));
+    return Number.isInteger(id) && id > 0 ? id : null;
+  } catch {
+    return null;
+  }
+}
+
+export function rememberColumn(id: number): void {
+  try {
+    localStorage.setItem(COLUMN_KEY, String(id));
+  } catch {
+    // Not remembered: the column shows the latest session's space next time.
+  }
+}
+
+/** The column follows what is open (a session, a space's page, even archived); else the
+ *  space it showed last, if it still exists; else where a recording would start. */
+export function columnSpace(
+  spaces: Pick<Space, "id" | "archived">[],
+  latestFirst: Pick<Session, "space_id">[],
+  followed: number | null,
+  remembered: number | null,
+): number | null {
+  return (
+    spaces.find((s) => s.id === followed)?.id ??
+    spaces.find((s) => s.id === remembered)?.id ??
+    startSpace(spaces, latestFirst, null)
+  );
+}
+
+/** Where « Nouvelle note » records off a session (ADR 0106): the space the column shows,
+ *  if open; else the space chosen last, the latest session's, or the first open one. */
+export function noteSpace(
+  spaces: Pick<Space, "id" | "archived">[],
+  latestFirst: Pick<Session, "space_id">[],
+  shown: number | null,
+  chosen: number | null,
+): number | null {
+  return spaces.some((s) => s.id === shown && !s.archived)
+    ? shown
+    : startSpace(spaces, latestFirst, chosen);
+}
+
 /** Where a session started from the home page (its button, or ⌘N) goes: the space chosen
  *  there, if still open; else the latest session's; else the first open one. */
 export function startSpace(
@@ -206,4 +272,51 @@ export function importPlace(
 /** The sessions, the most recently recorded first. */
 export function latestFirst<S extends Pick<Session, "recorded_at">>(sessions: S[]): S[] {
   return [...sessions].sort((a, b) => b.recorded_at.localeCompare(a.recorded_at));
+}
+
+/** « Options du connecteur » (ADR 0065): one answer of three for its two settings. */
+export type ConnectorChoice = "closed" | "anonymous" | "named";
+
+export function connectorChoice(s: Pick<Space, "connector_access" | "connector_names">): ConnectorChoice {
+  return !s.connector_access ? "closed" : s.connector_names ? "named" : "anonymous";
+}
+
+/** Closing leaves the names setting as it was: opened again, it comes back. */
+export function connectorChanges(
+  choice: ConnectorChoice,
+): Partial<Pick<Space, "connector_access" | "connector_names">> {
+  return choice === "closed"
+    ? { connector_access: false }
+    : { connector_access: true, connector_names: choice === "named" };
+}
+
+/** A name matches what is typed without minding case or accents (« lea » finds Léa). */
+export function nameMatches(name: string, typed: string): boolean {
+  const bare = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().trim();
+  return bare(name).includes(bare(typed));
+}
+
+/** Where sessions about to move come from: per project they leave (null: « Sans projet »),
+ *  the ones to put back there. Those already in place are left out. */
+export function moveBack(
+  sessions: readonly Session[],
+  ids: readonly string[],
+  to: number | null,
+): [number | null, string[]][] {
+  const from = new Map<number | null, string[]>();
+  for (const s of sessions)
+    if (ids.includes(s.id) && s.project_id !== to)
+      from.set(s.project_id, [...(from.get(s.project_id) ?? []), s.id]);
+  return [...from];
+}
+
+/** « 2 séances rangées dans « Tournée » ». */
+export function movedText(count: number, project: string | null): string {
+  return `${count === 1 ? "Séance rangée" : `${count} séances rangées`} dans «\u00a0${project ?? "Sans projet"}\u00a0»`;
+}
+
+/** The sessions whose voices could not be read to recognise people, said; null when none. */
+export function unreadVoices(problems: string[]): string | null {
+  if (!problems.length) return null;
+  return `Coulisses n'a pas pu lire les voix de ${[...new Set(problems)].join(", ")} pour les reconnaître. Un fichier a-t-il été modifié ou supprimé dans le Finder ?`;
 }

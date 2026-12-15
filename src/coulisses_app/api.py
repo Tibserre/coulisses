@@ -42,7 +42,9 @@ from coulisses_app import (
     connector,
     corrections,
     engine_models,
+    engines,
     exports,
+    glossary_lists,
     jobs,
     languages,
     lossless,
@@ -62,6 +64,7 @@ from coulisses_app import (
     stopping,
     summaries,
     versions,
+    voices,
     waveform,
 )
 from coulisses_app.bundle import build_identifier
@@ -181,7 +184,8 @@ class SessionDetail(BaseModel):
     without a sound to play, or while it records."""
     pace: dict[str, float] = {}
     """Minutes of work per hour of audio, by stage, learned on this Mac from processings of
-    the same sort as the latest (first, or rerun); a stage with no history is absent."""
+    the same engine and sort as the latest (first, or rerun); a stage with no history is
+    absent."""
 
 
 class RerunRequest(BaseModel):
@@ -191,6 +195,13 @@ class RerunRequest(BaseModel):
     """For the voices (diarize, all): the minimum of voices to look for (P3)."""
     langue: str | None = None
     """For the text (transcribe, all): its language; by default the shown version's."""
+    moteur: str | None = None
+    """Another engine, only with `all` (ADR 0100); by default the shown version's."""
+
+
+class EngineRequest(BaseModel):
+    moteur: str
+    """The name of a product profile, as `GET /api/moteurs` gives it."""
 
 
 class LanguageRequest(BaseModel):
@@ -234,6 +245,8 @@ class SpaceRequest(BaseModel):
     archived: bool | None = None
     connector_access: bool | None = None
     connector_names: bool | None = None
+    voice_recognition_offered: Literal[True] | None = None
+    """« Reconnaître ces voix la prochaine fois ? » shown or answered: only ever true."""
     template: str = "vide"
     """At creation only: impro, reunion or vide (ADR 0020)."""
     language: str | None = None
@@ -380,6 +393,30 @@ class SessionProjectRequest(BaseModel):
     """None: no project."""
 
 
+class SessionsProjectRequest(BaseModel):
+    seances: list[str] = Field(min_length=1)
+    projet: int | None
+    """None: no project."""
+
+
+class TermsRequest(BaseModel):
+    texte: str
+    """Terms separated by commas or line breaks."""
+
+
+class UndoTermsRequest(BaseModel):
+    entrees: list[spaces.GlossaryEntry] = []
+    """The `entries` the addition returned, as they were."""
+    completes: list[glossary_lists.Completed] = []
+    """The `completed` it returned, as they were."""
+
+
+class ListedSession(sessions.Session):
+    processing_stages: list[StageView] | None = None
+    """The stages of the processing under way, as on the session page; None when nothing
+    runs. Only what the engine publishes, nothing estimated (P8)."""
+
+
 class ExportFolderRequest(BaseModel):
     dossier: str | None
 
@@ -472,7 +509,8 @@ def create_app(
     """`processor` is started and stopped with the service; None in tests that drive it.
     `model_client` answers the list of installed models (Ollama by default). `app_build`:
     which code runs (`bundle.build_identifier` by default). `dev`: Coulisses (dév), whose
-    connector has its own launcher and name (ADR 0065)."""
+    connector has its own launcher and name (ADR 0065). `profile`: the engine taken while
+    none is chosen in the Réglages (ADR 0100)."""
     app_build = build_identifier() if app_build is None else app_build
     model_client = model_client or (processor.model_client if processor else OllamaClient())
     recorder = recorder or capture.Recorder(data)
@@ -480,11 +518,19 @@ def create_app(
     if processor is not None:
         engine_store.after_install = processor.after_install
 
-    def _language(code: str | None) -> str | None:
-        """A language asked for, refused unless the engine handles it (ADR 0072)."""
+    def _default_engine() -> str:
+        conn = connect(data)
+        try:
+            return engines.default(conn, profile)
+        finally:
+            conn.close()
+
+    def _language(code: str | None, engine: str | None = None) -> str | None:
+        """A language asked for, refused unless the engine (the default one if not given)
+        handles it (ADR 0072)."""
         if code is None:
             return None
-        return languages.check(profile, code, engine_store.root).language
+        return languages.check(engine or _default_engine(), code, engine_store.root).language
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncGenerator[None]:
@@ -514,7 +560,7 @@ def create_app(
                     # recording is closed properly below, never lost (spec §7.2, ADR 0058).
                     app.state.delayed_stop.shutdown()
                     # A recording in progress is closed properly, never lost (spec §7.2).
-                    recorder.shutdown(profile=profile)
+                    recorder.shutdown(profile=_default_engine())
                 finally:
                     if processor is not None:
                         processor.stop()
@@ -595,7 +641,7 @@ def create_app(
             app_version=version("coulisses-app"),
             app_build=app_build,
             pid=os.getpid(),
-            profile=profile,
+            profile=_default_engine(),
             recovery_problems=problems,
             loop_error=LOOP_ERROR if processor and processor.loop_error else None,
             loop_error_detail=processor.loop_error if processor else None,
@@ -637,7 +683,49 @@ def create_app(
 
     @app.get("/api/moteur/modeles")
     def engine_models_view() -> engine_models.ModelsView:
-        return engine_store.view()
+        return engine_store.view(_default_engine())
+
+    # -- one or two engines (ADR 0100) --------------------------------------------------
+
+    @app.get("/api/moteurs")
+    def list_engines() -> list[engines.EngineView]:
+        """The engines offered, the shipped default first. No network."""
+        with _db() as conn:
+            return engines.view(conn, engine_store, profile)
+
+    @app.post("/api/moteurs/{moteur}/installer", status_code=202)
+    def install_engine(moteur: str) -> engines.Installing:
+        """Downloads what it lacks, or its update: each piece is a task of
+        `/api/moteur/telechargements`."""
+        return engines.install(engine_store, moteur)
+
+    @app.post("/api/moteurs/{moteur}/retirer")
+    def remove_engine(moteur: str) -> engines.Removed:
+        with _db() as conn:
+            return engines.remove(conn, engine_store, moteur, profile)
+
+    @app.put("/api/reglages/moteur")
+    def set_default_engine(demande: EngineRequest) -> list[engines.EngineView]:
+        """The engine of the sessions for which none is chosen, from now on."""
+        with _db() as conn:
+            engines.set_default(conn, engine_store, demande.moteur)
+            return engines.view(conn, engine_store, profile)
+
+    @app.put("/api/seances/{session_id}/moteur")
+    def set_session_engine(session_id: str, demande: EngineRequest) -> sessions.Session:
+        """The engine of a session, until its processing is taken (409 after)."""
+        engines.check(engine_store, demande.moteur)
+        before = sessions.get_session(data, session_id)
+        if before is None:
+            raise _not_found("Séance introuvable.")
+        if before.profile_editable:
+            languages.check(demande.moteur, before.language, engine_store.root)
+        session = sessions.set_engine(data, session_id, demande.moteur)
+        if processor is not None:
+            processor.release_waiting()
+            processor.foresee_updates()
+            processor.wake()
+        return sessions.get_session(data, session_id) or session  # with what it waits for now
 
     @app.get("/api/moteur/telechargements")
     def engine_actions() -> list[engine_models.ModelAction]:
@@ -646,6 +734,11 @@ def create_app(
     @app.post("/api/moteur/modeles/{cle}/telecharger", status_code=202)
     def download_model(cle: str) -> engine_models.ModelAction:
         return engine_store.start("model", cle)
+
+    @app.post("/api/moteur/modeles/{cle}/remplacer", status_code=202)
+    def replace_model(cle: str) -> engine_models.ModelAction:
+        """Damaged or of an old revision: removed, then downloaded again."""
+        return engine_store.replace(cle)
 
     @app.post("/api/moteur/environnements/{nom}/installer", status_code=202)
     def install_environment(nom: str) -> engine_models.ModelAction:
@@ -667,13 +760,14 @@ def create_app(
     def remove_model(cle: str) -> None:
         # A model only a language needs stays while that language serves (ADR 0072).
         with _db() as conn:
-            languages.refuse_removal(conn, profile, cle, engine_store.root)
+            for engine in dict.fromkeys([profile, *(p.name for p in engine_store.products())]):
+                languages.refuse_removal(conn, engine, cle, engine_store.root)
         engine_store.remove(cle)
 
     @app.get("/api/langues")
     def list_languages() -> list[LanguageView]:
         """The languages the chain transcribes, French first (ADR 0072). No network."""
-        found = languages.supported(profile, engine_store.root)
+        found = languages.supported(_default_engine(), engine_store.root)
         owned = languages.own_models(found)
         actions = [a for a in engine_store.actions() if a.kind == "model"]
         with _db() as conn:
@@ -715,8 +809,18 @@ def create_app(
         )
 
     @app.get("/api/seances")
-    def list_sessions() -> list[sessions.Session]:
-        return sessions.list_sessions(data)
+    def list_sessions() -> list[ListedSession]:
+        """`processing_stages`: only for a session whose processing runs, read like the
+        session page's, so that the list and the page show the same progress."""
+        return [
+            ListedSession(
+                **s.model_dump(),
+                processing_stages=stage_views(data, chain, s.id)
+                if s.processing_started_at is not None
+                else None,
+            )
+            for s in sessions.list_sessions(data)
+        ]
 
     @app.post("/api/seances", status_code=201)
     def import_session(
@@ -748,13 +852,14 @@ def create_app(
                 attendee_ids=presents or [],
                 unnamed_attendees=non_nommes,
                 recorded_at=recorded_at,
-                profile=profile,
+                profile=_default_engine(),
                 wait_for_attendees=attendre_presents,
                 language=language,
             )
         except (UnreadableAudioError, ValueError) as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
         if processor is not None:
+            processor.foresee_updates()
             processor.wake()
         return Imported(id=session_id)
 
@@ -805,6 +910,7 @@ def create_app(
             heard_version=waveform.heard_version(data, session_id),
             pace=processing_times.pace(
                 data,
+                profile=session.profile or _default_engine(),
                 rerun=latest is not None
                 and isinstance(latest.params, jobs.ChainParams)
                 and latest.params.rerun is not None,
@@ -852,13 +958,17 @@ def create_app(
         """Run the transcription, the voices or both again, from the version shown: a new
         version, which replaces it once complete, with the corrections carried over."""
         attendees = demande.presents if demande.etape in ("diarize", "all") else None
+        if demande.moteur is not None:
+            engines.check(engine_store, demande.moteur)
         versions.request_rerun(
             data,
             session_id,
             demande.etape,
             attendees=attendees,
-            profile=profile,
-            language=_language(demande.langue),
+            profile=demande.moteur,
+            language=_language(
+                demande.langue, demande.moteur or versions.shown_profile(data, session_id)
+            ),
         )
         if processor is not None:
             processor.wake()
@@ -930,6 +1040,7 @@ def create_app(
         finally:
             conn.close()
         if processor is not None:
+            processor.foresee_updates()
             processor.wake()
         session = sessions.get_session(data, session_id)
         assert session is not None
@@ -1009,12 +1120,17 @@ def create_app(
     def set_language(session_id: str, demande: LanguageRequest) -> sessions.Session:
         """The language of a session whose text is not made yet (ADR 0072); 409 after,
         where « Refaire le texte » takes one."""
-        spoken = languages.check(profile, demande.langue, engine_store.root).language
+        before = sessions.get_session(data, session_id)
+        if before is None:
+            raise _not_found("Séance introuvable.")
+        spoken = _language(demande.langue, before.profile)
+        assert spoken is not None
         session = sessions.set_language(data, session_id, spoken)
         if processor is not None:
             processor.release_waiting()
+            processor.foresee_updates()
             processor.wake()
-        return session
+        return sessions.get_session(data, session_id) or session  # with what it waits for now
 
     @app.put("/api/seances/{session_id}/presents")
     def set_attendees(session_id: str, demande: AttendeesRequest) -> sessions.Session:
@@ -1165,7 +1281,7 @@ def create_app(
     # « Arrêter » on the recording screen (ADR 0058): paused at once, stopped a moment later
     # unless taken back, by the service, so that it stops even if the page is closed.
     def _stop_and_wake() -> capture.StopResult:
-        stopped = recorder.stop(profile=profile)
+        stopped = recorder.stop(profile=_default_engine())
         if processor is not None and stopped.processing:
             processor.wake()
         return stopped
@@ -1238,7 +1354,7 @@ def create_app(
     @app.post("/api/seances/{session_id}/traiter", status_code=202)
     def process_session(session_id: str) -> sessions.Session:
         """Start the processing a recording left waiting (stopped on battery, or repaired)."""
-        sessions.start_processing(data, session_id, profile=profile)
+        sessions.start_processing(data, session_id, profile=_default_engine())
         if processor is not None:
             processor.wake()
         session = sessions.get_session(data, session_id)
@@ -1376,8 +1492,14 @@ def create_app(
             archived=demande.archived,
             connector_access=demande.connector_access,
             connector_names=demande.connector_names,
+            voice_recognition_offered=demande.voice_recognition_offered,
             language=_language(demande.language),
         )
+
+    @app.get("/api/espaces/{space_id}/voix-connues")
+    def known_voices(space_id: int) -> voices.KnownVoices:
+        """The people whose voice the space knows, from the namings confirmed (ADR 0057)."""
+        return voices.known(data, space_id)
 
     @app.get("/api/espaces/{space_id}/personnes")
     def list_people(space_id: int) -> list[spaces.Person]:
@@ -1416,6 +1538,71 @@ def create_app(
             term=demande.term or "",
             category=demande.category,
             variants=demande.variants,
+        )
+
+    @app.post("/api/espaces/{space_id}/glossaire/lot/apercu")
+    def preview_terms(space_id: int, demande: TermsRequest) -> glossary_lists.Preview:
+        """Typed or pasted terms: those already there are shown apart."""
+        return glossary_lists.preview(data, space_id, glossary_lists.from_text(demande.texte))
+
+    @app.post("/api/espaces/{space_id}/glossaire/lot", status_code=201)
+    def add_terms(space_id: int, demande: TermsRequest) -> glossary_lists.Added:
+        return glossary_lists.add(data, space_id, glossary_lists.from_text(demande.texte))
+
+    async def _read_list(
+        fichier: UploadFile,
+    ) -> tuple[list[glossary_lists.Line], list[glossary_lists.Unreadable]]:
+        name = (fichier.filename or "").lower()
+        read = (
+            glossary_lists.from_csv
+            if name.endswith(".csv")
+            else glossary_lists.from_xlsx
+            if name.endswith(".xlsx")
+            else None
+        )
+        if read is None:
+            raise HTTPException(
+                status_code=422, detail="Coulisses lit les fichiers Excel (.xlsx) et CSV."
+            )
+        raw = await fichier.read(glossary_lists.MAX_FILE_BYTES + 1)
+        return read(raw)
+
+    @app.post("/api/espaces/{space_id}/glossaire/import/apercu")
+    async def preview_list(
+        space_id: int, fichier: Annotated[UploadFile, File()]
+    ) -> glossary_lists.Preview:
+        """« À ajouter », « À compléter », « Déjà là », « Illisibles », before anything is added."""
+        lines, unreadable = await _read_list(fichier)
+        return glossary_lists.preview(data, space_id, lines, unreadable)
+
+    @app.post("/api/espaces/{space_id}/glossaire/import", status_code=201)
+    async def import_list(
+        space_id: int, fichier: Annotated[UploadFile, File()]
+    ) -> glossary_lists.Added:
+        lines, unreadable = await _read_list(fichier)
+        return glossary_lists.add(data, space_id, lines, unreadable)
+
+    @app.post("/api/espaces/{space_id}/glossaire/annuler-ajout", status_code=204)
+    def undo_terms(space_id: int, demande: UndoTermsRequest) -> None:
+        """« Annuler » after an addition: the terms and the wrong spellings it added go."""
+        if not demande.entrees and not demande.completes:
+            raise HTTPException(status_code=422, detail="Rien à annuler.")
+        glossary_lists.undo_add(data, space_id, demande.entrees, demande.completes)
+
+    @app.get("/api/glossaire/modele.csv")
+    def glossary_template() -> Response:
+        return Response(
+            content=glossary_lists.TEMPLATE_CSV.encode("utf-8-sig"),
+            media_type="text/csv; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="glossaire-modele.csv"'},
+        )
+
+    @app.get("/api/glossaire/modele.xlsx")
+    def glossary_template_xlsx() -> Response:
+        return Response(
+            content=glossary_lists.template_xlsx(),
+            media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            headers={"Content-Disposition": 'attachment; filename="glossaire-modele.xlsx"'},
         )
 
     @app.patch("/api/glossaire/{entry_id}")
@@ -1474,6 +1661,12 @@ def create_app(
         session = sessions.get_session(data, session_id)
         assert session is not None
         return session
+
+    @app.put("/api/seances/projet")
+    def set_sessions_project(demande: SessionsProjectRequest) -> list[sessions.Session]:
+        """« Déplacer vers… » several sessions at once."""
+        projects.set_sessions_project(data, demande.seances, demande.projet)
+        return [s for s in sessions.list_sessions(data) if s.id in set(demande.seances)]
 
     @app.get("/api/recherche")
     def search_sessions(q: str = "") -> search.Results:

@@ -41,8 +41,40 @@ export interface Session {
   language: string;
   /** Changeable by PUT /langue while its text is not made; after, by « Refaire le texte ». */
   language_editable: boolean;
+  /** Its engine (ADR 0100); null: none chosen, the default one when it is queued. */
+  profile: string | null;
+  /** Changeable by PUT /moteur until its processing is taken; 409 after. */
+  profile_editable: boolean;
   /** What its queued processing waits for (ADR 0072), or null. */
   processing_waits_for: ProcessingWait | null;
+  /** In the list only: the stages of the processing under way, read like the page's; null
+   *  when none runs. */
+  processing_stages?: StageView[] | null;
+}
+
+/** One engine (ADR 0100), as `GET /api/moteurs` gives it; the shipped default first. */
+export interface Engine {
+  profile: string;
+  label: string;
+  summary: string;
+  /** The engine's order of magnitude. */
+  minutes_per_audio_hour: number;
+  default: boolean;
+  /** update: installed, with a newer version to fetch. */
+  state: "installed" | "to_install" | "update";
+  ready: boolean;
+  missing: MissingPiece[];
+  /** What it lacks, as announced. */
+  download_bytes: number;
+  /** Models of an old revision: still used, removed then downloaded again by an update. */
+  outdated: string[];
+  /** What an update leaves unused on this Mac. */
+  replaced: { name: string; size_bytes: number | null }[];
+  /** What it takes, or would take, beyond the other engine. */
+  own_bytes: number;
+  removable: boolean;
+  /** What it is good at, out of 3; absent while the engine does not publish it. */
+  strengths?: { label: string; score: number }[] | null;
 }
 
 /** A queued processing waiting for a language's models, or for a language the engine no
@@ -57,6 +89,8 @@ export interface ProcessingWait {
   missing_environments: { name: string; label: string | null }[];
   /** Damaged models: to remove in Réglages before downloading them again (ADR 0080). */
   altered_models: string[];
+  /** It waits for its engine's update (ADR 0100), not for a language. */
+  engine_update: boolean;
 }
 
 /** GET /api/langues: a language the chain transcribes (contrat-langue.md). */
@@ -85,6 +119,41 @@ export interface Project {
   space_id: number;
   name: string;
   archived: boolean;
+}
+
+/** A term read from a typed list or an Excel or CSV file, with its known wrong spellings. */
+export interface TermLine {
+  term: string;
+  variants: string[];
+  line?: number | null;
+}
+
+/** A line of a file that gives no term: its number, what is missing, what it holds. */
+export interface UnreadableLine {
+  line: number;
+  missing: string;
+  content: string;
+}
+
+/** A term already there that gains wrong spellings from a list: `variants`, the new ones. */
+export interface TermToComplete extends TermLine {
+  id: number;
+}
+
+/** What a list would add, before adding it. */
+export interface TermsPreview {
+  to_add: TermLine[];
+  to_complete: TermToComplete[];
+  already: TermLine[];
+  unreadable: UnreadableLine[];
+}
+
+/** What a list added: `entries` and `completed` are given back as they are to undo it. */
+export interface TermsAdded {
+  entries: GlossaryEntry[];
+  completed: { entry: GlossaryEntry; added: string[] }[];
+  already: TermLine[];
+  unreadable: UnreadableLine[];
 }
 
 export interface SearchPart {
@@ -152,7 +221,8 @@ export interface CatalogModel {
   /** Why, in French, written by the engine for the user: shown as it is (engine v1.10.0). */
   replacement_note: string | null;
   /** For a replaced model, measured at the engine's bench (engine v1.11.0), null when not
-   *  measured: how many times faster its successor is… */
+   *  measured: how many times faster a whole session is processed with its successor
+   *  (engine v1.16.1; before, one stage's only: this reading needs v1.16.1 or later)… */
   replacement_speedup: number | null;
   /** …how right it is compared with this one (`same`: within the measure's noise)… */
   replacement_quality: "same" | "better" | "worse" | null;
@@ -338,6 +408,9 @@ export interface Space {
   id: number;
   name: string;
   voice_recognition: boolean;
+  /** « Reconnaître ces voix la prochaine fois ? » was answered (yes or no): never again
+   *  for this space (ADR 0103). */
+  voice_recognition_offered: boolean;
   /** « Jeu et personnages » (ADR 0091): Jeu ⇄ Discussion, the chapters' genre, characters. */
   theatre: boolean;
   archived: boolean;
@@ -607,6 +680,8 @@ export interface StageView {
   error_code: ErrorCode | null;
   error_details: Record<string, unknown> | null;
   folder_missing: boolean;
+  /** Its provenance is damaged: its state is still known, not its duration nor its memory. */
+  provenance_unreadable: boolean;
   /** The run of the version shown, which a rerun under way (or stopped) is making
    *  again: kept and still shown until the new version is complete. */
   stale: boolean;
@@ -830,6 +905,12 @@ export interface Speaker {
   proposal?: VoiceProposal | null;
 }
 
+/** The people whose voice a space knows (ADR 0057), and the sessions it could not read. */
+export interface KnownVoices {
+  people: number[];
+  problems: string[];
+}
+
 export interface VoiceProposal {
   person_id: number;
   name: string;
@@ -899,7 +980,13 @@ export type EditRequest =
   | { kind: "edit_texts"; lines: { turn: number; text: string }[] }
   | { kind: "set_phase"; turn: number; phase_kind?: PhaseKind | null; title?: string | null }
   | { kind: "remove_phase"; turn: number }
-  | { kind: "reject_voice_match"; speaker: string; person_id: number };
+  | { kind: "reject_voice_match"; speaker: string; person_id: number }
+  /** Several voices named at once (the voices recognised, ADR 0103): all written or none,
+   *  one batch, one Cmd-Z; a person who already has a voice is a merge, as for one. */
+  | {
+      kind: "assign_speakers";
+      voices: { speaker: string; person_id?: number | null; name?: string | null; character?: string | null }[];
+    };
 
 export type Provenance = Record<string, unknown> & {
   run_id: string;
@@ -1062,8 +1149,8 @@ async function send<T>(
       method,
       keepalive,
       headers:
-        body === undefined ? undefined : { "Content-Type": "application/json" },
-      body: body === undefined ? undefined : JSON.stringify(body),
+        body === undefined || body instanceof FormData ? undefined : { "Content-Type": "application/json" },
+      body: body === undefined || body instanceof FormData ? body : JSON.stringify(body),
     });
   } catch {
     throw new ServiceError(
@@ -1076,6 +1163,11 @@ async function send<T>(
 }
 
 const getJson = <T>(path: string) => send<T>("GET", path);
+const fileForm = (file: File) => {
+  const form = new FormData();
+  form.append("fichier", file, file.name);
+  return form;
+};
 const sessionPath = (id: string) => `/api/seances/${encodeURIComponent(id)}`;
 const versionQuery = (version: string) => `?version=${encodeURIComponent(version)}`;
 
@@ -1213,6 +1305,9 @@ export const api = {
   modelActions: () => getJson<ModelAction[]>("/api/moteur/telechargements"),
   downloadModel: (key: string) =>
     send<ModelAction>("POST", `/api/moteur/modeles/${encodeURIComponent(key)}/telecharger`),
+  /** A model damaged or of an old revision: removed, then downloaded at once. */
+  replaceModel: (key: string) =>
+    send<ModelAction>("POST", `/api/moteur/modeles/${encodeURIComponent(key)}/remplacer`),
   installEnvironment: (name: string) =>
     send<ModelAction>("POST", `/api/moteur/environnements/${encodeURIComponent(name)}/installer`),
   cancelModelAction: (kind: ModelAction["kind"], name: string) =>
@@ -1231,6 +1326,9 @@ export const api = {
     send<Project>("POST", `/api/espaces/${spaceId}/projets`, { name }),
   updateProject: (id: number, changes: { name?: string; archived?: boolean }) =>
     send<Project>("PATCH", `/api/projets/${id}`, changes),
+  /** Several sessions into a project (or none): all of them, or none. */
+  moveSessions: (ids: string[], projectId: number | null) =>
+    send<Session[]>("PUT", "/api/seances/projet", { seances: ids, projet: projectId }),
   setSessionProject: (id: string, projectId: number | null) =>
     send<Session>("PUT", `${sessionPath(id)}/projet`, { projet: projectId }),
   search: (query: string) =>
@@ -1284,6 +1382,23 @@ export const api = {
   /** While its text is not made (`language_editable`); 409 after. */
   setSessionLanguage: (id: string, language: string) =>
     send<Session>("PUT", `${sessionPath(id)}/langue`, { langue: language }),
+  engines: () => getJson<Engine[]>("/api/moteurs"),
+  /** `to_replace`: damaged or old models, which only `replaceModel` renews. */
+  installEngine: (profile: string) =>
+    send<{ started: ModelAction[]; to_replace: string[] }>(
+      "POST",
+      `/api/moteurs/${encodeURIComponent(profile)}/installer`,
+    ),
+  /** 409 while a session needs it, with the reason. */
+  removeEngine: (profile: string) =>
+    send<{ engines: Engine[]; kept_environments: string[] }>(
+      "POST",
+      `/api/moteurs/${encodeURIComponent(profile)}/retirer`,
+    ),
+  setDefaultEngine: (profile: string) =>
+    send<Engine[]>("PUT", "/api/reglages/moteur", { moteur: profile }),
+  setSessionEngine: (id: string, profile: string) =>
+    send<Session>("PUT", `${sessionPath(id)}/moteur`, { moteur: profile }),
   languages: () => getJson<Language[]>("/api/langues"),
   /** An import waiting for its people present: processed now (after PUT /presents, or
    *  without anybody). */
@@ -1361,8 +1476,10 @@ export const api = {
         | "connector_access"
         | "connector_names"
       >
-    >,
+    > & { voice_recognition_offered?: true },
   ) => send<Space>("PATCH", `/api/espaces/${id}`, changes),
+  knownVoices: (spaceId: number) =>
+    getJson<KnownVoices>(`/api/espaces/${spaceId}/voix-connues`),
   people: (spaceId: number) =>
     getJson<Person[]>(`/api/espaces/${spaceId}/personnes`),
   addPerson: (
@@ -1373,6 +1490,20 @@ export const api = {
     id: number,
     changes: Partial<Pick<Person, "name" | "role" | "kind" | "archived">>,
   ) => send<Person>("PATCH", `/api/personnes/${id}`, changes),
+  previewTerms: (spaceId: number, text: string) =>
+    send<TermsPreview>("POST", `/api/espaces/${spaceId}/glossaire/lot/apercu`, { texte: text }),
+  addTerms: (spaceId: number, text: string) =>
+    send<TermsAdded>("POST", `/api/espaces/${spaceId}/glossaire/lot`, { texte: text }),
+  previewImport: (spaceId: number, file: File) =>
+    send<TermsPreview>("POST", `/api/espaces/${spaceId}/glossaire/import/apercu`, fileForm(file)),
+  importTerms: (spaceId: number, file: File) =>
+    send<TermsAdded>("POST", `/api/espaces/${spaceId}/glossaire/import`, fileForm(file)),
+  /** Takes back what an adding added; refused (409) if one of them changed since. */
+  undoTerms: (spaceId: number, added: TermsAdded) =>
+    send<void>("POST", `/api/espaces/${spaceId}/glossaire/annuler-ajout`, {
+      entrees: added.entries,
+      completes: added.completed,
+    }),
   glossary: (spaceId: number) =>
     getJson<GlossaryEntry[]>(`/api/espaces/${spaceId}/glossaire`),
   addEntry: (

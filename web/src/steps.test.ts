@@ -1,8 +1,8 @@
 // Run with `npm test` (Node's own test runner).
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { CatalogModel, EnvironmentInfo, InstalledEngineModel, MissingPiece, ModelsView } from "./api.ts";
-import { type ChoiceNotice, allLackingRunning, stillAsked, takesUpLacking, beyondLanguage, coveredByEverything, everythingMissing, lastModelsView, pendingNotices, settleReplacements, stepsChanged, updateNotices } from "./steps.ts";
+import type { Engine, ModelAction, CatalogModel, EnvironmentInfo, InstalledEngineModel, MissingPiece, ModelsView } from "./api.ts";
+import { engineStep, type ChoiceNotice, allLackingRunning, stillAsked, takesUpLacking, beyondLanguage, coveredByEverything, everythingMissing, lastModelsView, pendingNotices, settleReplacements, stepsChanged, updateNotices } from "./steps.ts";
 
 const model = (key: string, over: Partial<CatalogModel> = {}): CatalogModel => ({
   key,
@@ -136,7 +136,7 @@ test("after the update: one update at a time, the replacement first, each with t
 test("three figures from the engine's measures; its sentence only when it gave none", () => {
   const [replacement] = choiceNotices(afterUpdate);
   assert.deepEqual(replacement.gains, [
-    { label: "Vitesse", value: "×1,7" },
+    { label: "Traitement d'une séance", value: "×1,7" },
     { label: "Poids", value: "−2,2 Go" },
     { label: "Qualité", value: "identique" },
   ]);
@@ -147,14 +147,14 @@ test("three figures from the engine's measures; its sentence only when it gave n
   assert.deepEqual(unmeasured.gains, [{ label: "Poids", value: "−2,2 Go" }]);
   // The successor missing from the catalog: still the measures, which are the old one's.
   const [alone] = choiceNotices({ ...afterUpdate, catalog: { models: [MEASURED] } });
-  assert.deepEqual(alone.gains.map((g) => g.label), ["Vitesse", "Qualité"]);
+  assert.deepEqual(alone.gains.map((g) => g.label), ["Traitement d'une séance", "Qualité"]);
 });
 
 test("a figure that is not a gain is not said as one", () => {
   const slower = { ...MEASURED, replacement_speedup: 0.7, announced_bytes: 1_000_000_000 };
   const [notice] = choiceNotices({ ...afterUpdate, catalog: { models: [slower, model("asr")] } });
   assert.deepEqual(notice.gains.slice(0, 2), [
-    { label: "Vitesse", value: "plus lente" },
+    { label: "Traitement d'une séance", value: "plus lente" },
     { label: "Poids", value: "+1,5 Go" },
   ]);
 });
@@ -271,7 +271,7 @@ test("several replacements settle each on its own", () => {
 test("a speed that rounds to the same is said so", () => {
   const same = { ...MEASURED, replacement_speedup: 1.02 };
   const [notice] = choiceNotices({ ...afterUpdate, catalog: { models: [same, model("asr")] } });
-  assert.deepEqual(notice.gains[0], { label: "Vitesse", value: "aussi rapide" });
+  assert.deepEqual(notice.gains[0], { label: "Traitement d'une séance", value: "aussi rapide" });
 });
 
 test("the last reading is kept, for the Transcription tab to open at once", () => {
@@ -421,4 +421,78 @@ test("after the onboarding, no « Ce qui manque » opens behind it", () => {
   assert.equal(takesUpLacking(false, lacks, false, false), false);
   // At a later launch, the window open on it: taken up.
   assert.equal(takesUpLacking(true, lacks, false, false), true);
+});
+
+const engine = (profile: string, more: Partial<Engine>): Engine => ({
+  profile,
+  label: profile,
+  summary: "",
+  minutes_per_audio_hour: 6,
+  default: false,
+  state: "update",
+  ready: false,
+  missing: [],
+  download_bytes: 0,
+  outdated: [],
+  replaced: [],
+  own_bytes: 1,
+  removable: true,
+  ...more,
+});
+
+test("both engines lack the same new model: one update, its size counted once", () => {
+  const piece = lacking({ model: "asr", announced_bytes: 2_470_000_000 });
+  const engines = [engine("Précis", { missing: [piece] }), engine("Rapide", { missing: [piece] })];
+  const notices = updateNotices(afterUpdate, engines);
+  assert.deepEqual(notices.map((n) => n.kind), ["engine", "cleanup"]);
+  const [update] = notices as ChoiceNotice[];
+  assert.equal(update.title, "Mettre à jour le moteur");
+  assert.equal(update.explanation, "Sans cette mise à jour, les séances ne sont plus traitées.");
+  assert.equal(update.choices[0].label, "Mettre à jour · 2,5 Go");
+  assert.deepEqual([update.download, update.remove, update.renew], [["asr"], ["asr-ancien"], []]);
+  assert.deepEqual(update.gains.map((g) => g.value), ["×1,7", "−2,2 Go", "identique"]);
+});
+
+test("a model of an old revision still processes: renewed, and what that risks is said", () => {
+  const v = view({ models: [there("asr")] }, [], [model("asr")]);
+  const engines = [
+    engine("Précis", { ready: true, outdated: ["asr"] }),
+    engine("Rapide", { state: "installed", ready: true }),
+  ];
+  const [update] = updateNotices(v, engines) as ChoiceNotice[];
+  assert.equal(update.title, "Mettre à jour le moteur précis");
+  assert.equal(update.explanation, "");
+  assert.match(update.note ?? "", /supprimé d'abord/);
+  assert.deepEqual([update.download, update.remove, update.renew], [[], [], ["asr"]]);
+  // Up to date: nothing asked.
+  assert.deepEqual(updateNotices(v, [engines[1]]), []);
+});
+
+test("the engine's update: back to the choices when something was refused, done only once it is", () => {
+  const piece = lacking({ model: "asr", announced_bytes: 1 });
+  const tools = lacking({ code: "environment_missing", environment: "torch", model: null });
+  const engines = [engine("Précis", { missing: [piece, tools] })];
+  const notices = updateNotices(afterUpdate, engines);
+  const update = notices[0] as ChoiceNotice;
+  const asr = (state: ModelAction["state"]) => ({ kind: "model" as const, name: "asr", state });
+  const torch = { kind: "environment" as const, name: "torch", state: "done" as const };
+  assert.equal(engineStep(update, notices, [asr("running")], ["asr-ancien"]), "running");
+  assert.equal(engineStep(update, notices, [asr("failed"), torch], []), "stopped");
+  // The tools were refused: never « fini » for what was asked alone.
+  assert.equal(engineStep(update, notices, [asr("done")], []), "again");
+  // All there, the engine not read again yet; then its old model on its way out.
+  assert.equal(engineStep(update, notices, [asr("done"), torch], []), "settling");
+  assert.equal(engineStep(update, [], [asr("done"), torch], ["asr-ancien"]), "settling");
+  // The page reloaded meanwhile: the update is over, its old model asked about apart.
+  assert.equal(engineStep(update, [], [asr("done"), torch], []), "done");
+  // An old piece gone, the rest refused or never asked: not « fait ».
+  assert.equal(engineStep(update, [], [asr("done")], []), "again");
+});
+
+test("no old tool offered to free while the engine still lacks one", () => {
+  const tools = lacking({ code: "environment_missing", environment: "diarizen", model: null });
+  const kinds = (engines: Engine[]) => updateNotices(afterUpdate, engines).map((n) => n.kind);
+  assert.ok(!kinds([engine("Précis", { missing: [tools] })]).includes("cleanup"));
+  // Left by an older engine, once nothing lacks: offered.
+  assert.ok(kinds([]).includes("cleanup"));
 });

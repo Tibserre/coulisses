@@ -1,7 +1,22 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Project, Session, Space } from "./api.ts";
-import { buildTree, parseRoute, sessionDot, sessionHref, sessionName } from "./library.ts";
+import {
+  moveBack,
+  movedText,
+  buildTree,
+  columnSpace,
+  connectorChanges,
+  connectorChoice,
+  nameMatches,
+  noteSpace,
+  parseRoute,
+  sessionHref,
+  sessionName,
+  sessionsUnderWay,
+  underWay,
+  unreadVoices,
+} from "./library.ts";
 
 const NOW = new Date("2026-10-07T12:00:00Z");
 
@@ -11,7 +26,9 @@ test("a search hit opens its session at the measured time", () => {
   assert.deepEqual(parseRoute("#/seance/abc?t=nope"), { page: "session", id: "abc", at: null, tab: null });
   assert.equal(sessionHref("abc", 12.53), "#/seance/abc?t=12.5");
   assert.equal(sessionHref("abc", null, "summary"), "#/seance/abc?onglet=resume");
-  assert.deepEqual(parseRoute("#/espaces/3"), { page: "space", id: 3 });
+  assert.deepEqual(parseRoute("#/espaces/3"), { page: "space", id: 3, part: null });
+  assert.deepEqual(parseRoute("#/espaces/3/glossaire"), { page: "space", id: 3, part: "glossaire" });
+  assert.deepEqual(parseRoute("#/espaces/3/autre"), { page: "space", id: 3, part: null });
   assert.deepEqual(parseRoute("#/reglages"), { page: "settings", part: null });
   assert.deepEqual(parseRoute(""), { page: "home" });
 });
@@ -23,14 +40,14 @@ test("a session without a title is named by its day", () => {
 });
 
 test("the side column marks what is going on", () => {
-  assert.equal(sessionDot({ job_state: null, duration_s: null }, "s1", "s1"), "recording");
-  assert.equal(sessionDot({ job_state: "running", duration_s: 10 }, null, "s1"), "processing");
+  assert.equal(underWay({ id: "s1", job_state: null }, "s1"), "recording");
+  assert.equal(underWay({ id: "s1", job_state: "running" }, null), "processing");
   assert.equal(
-    sessionDot({ job_state: "failed", duration_s: 10, processing_stopped: true }, null, "s1"),
+    underWay({ id: "s1", job_state: "failed", processing_stopped: true }, null),
     null,
   );
-  assert.equal(sessionDot({ job_state: "failed", duration_s: 10 }, null, "s1"), "failed");
-  assert.equal(sessionDot({ job_state: "done", duration_s: 10 }, null, "s1"), null);
+  assert.equal(underWay({ id: "s1", job_state: "failed" }, null), "failed");
+  assert.equal(underWay({ id: "s1", job_state: "done" }, null), null);
 });
 
 const space = (id: number, archived = false): Space =>
@@ -128,4 +145,72 @@ test("an import goes where it was asked, unless that space is archived", async (
     spaceId: 1,
     projectId: null,
   });
+});
+
+test("the column follows what is open, else shows the space it showed last", () => {
+  const spaces = [{ id: 1, archived: false }, { id: 2, archived: true }, { id: 3, archived: false }];
+  assert.equal(columnSpace(spaces, [{ space_id: 3 }], 2, 1), 2);
+  assert.equal(columnSpace(spaces, [{ space_id: 3 }], null, 1), 1);
+  assert.equal(columnSpace(spaces, [{ space_id: 3 }], null, 9), 3);
+  assert.equal(columnSpace([], [], null, null), null);
+});
+
+test("« Nouvelle note » records in the space shown, unless it is archived", () => {
+  const spaces = [{ id: 1, archived: false }, { id: 2, archived: true }, { id: 3, archived: false }];
+  assert.equal(noteSpace(spaces, [{ space_id: 1 }], 3, null), 3);
+  assert.equal(noteSpace(spaces, [{ space_id: 1 }], 2, null), 1);
+  assert.equal(noteSpace(spaces, [{ space_id: 1 }], 2, 3), 3);
+});
+
+test("the connector's three answers stand for its two settings, closing keeps the names one", () => {
+  assert.equal(connectorChoice({ connector_access: false, connector_names: true }), "closed");
+  assert.equal(connectorChoice({ connector_access: true, connector_names: false }), "anonymous");
+  assert.equal(connectorChoice({ connector_access: true, connector_names: true }), "named");
+  assert.deepEqual(connectorChanges("closed"), { connector_access: false });
+  assert.deepEqual(connectorChanges("anonymous"), { connector_access: true, connector_names: false });
+  assert.deepEqual(connectorChanges("named"), { connector_access: true, connector_names: true });
+});
+
+test("a name is found without minding case or accents", () => {
+  assert.ok(nameMatches("Léa", "lea"));
+  assert.ok(nameMatches("Maëlle", "MAEL"));
+  assert.ok(!nameMatches("Paul", "lea"));
+});
+
+test("a move is undone per project left, without the sessions already there", () => {
+  const at = (id: string, project_id: number | null) => ({ id, project_id }) as Session;
+  const all = [at("a", 1), at("b", null), at("c", 1), at("d", 2)];
+  assert.deepEqual(moveBack(all, ["a", "b", "c", "d"], 2), [
+    [1, ["a", "c"]],
+    [null, ["b"]],
+  ]);
+  assert.deepEqual(moveBack(all, ["d"], 2), []);
+  assert.equal(movedText(1, null), "Séance rangée dans «\u00a0Sans projet\u00a0»");
+  assert.equal(movedText(2, "Tournée"), "2 séances rangées dans «\u00a0Tournée\u00a0»");
+});
+
+test("the voices that could not be read are said with their sessions, once each", () => {
+  assert.equal(unreadVoices([]), null);
+  assert.match(unreadVoices(["« Lundi »", "« Lundi »", "la séance du 03/12/2026"])!, /les voix de « Lundi », la séance du 03\/12\/2026 pour/);
+});
+
+test("« En cours »: recording, processed, waiting, failed, the latest first in each", () => {
+  const at = (id: string, day: string, job_state: string | null, more = {}) =>
+    ({ ...session(id, 1, null, day), job_state, ...more }) as Session;
+  const rows = sessionsUnderWay(
+    [
+      at("failed", "07", "failed"),
+      at("done", "06", "done"),
+      at("stopped", "06", "failed", { processing_stopped: true }),
+      at("old", "01", "running"),
+      at("new", "02", "running"),
+      at("queued", "05", "queued"),
+      at("rec", "03", null),
+    ],
+    "rec",
+  );
+  assert.deepEqual(
+    rows.map((r) => [r.session.id, r.kind]),
+    [["rec", "recording"], ["new", "processing"], ["old", "processing"], ["queued", "waiting"], ["failed", "failed"]],
+  );
 });

@@ -5,13 +5,15 @@ probably stopped."""
 
 from __future__ import annotations
 
+import logging
 import sqlite3
 import time
+from functools import cache
 from pathlib import Path
 from typing import Any
 
 from coulisses.api import ChainConfig, Progress, read_provenance
-from pydantic import BaseModel, ValidationError
+from pydantic import BaseModel
 
 from coulisses_app.jobs import REDONE, ChainParams
 from coulisses_app.paths import DataDir
@@ -23,6 +25,8 @@ from coulisses_app.processing import (
     stopped_late,
 )
 from coulisses_app.storage.db import connect
+
+log = logging.getLogger(__name__)
 
 SILENCE_LIMIT_S = 15 * 60
 _STOPPED_CODES = tuple(code.value for code in STOPPED_CODES)
@@ -62,6 +66,8 @@ class StageView(BaseModel):
     of it outlived the stop (`HelpersStillRunning`, engine v1.13.2). A failure
     of an earlier attempt, still shown after « Reprendre », stays a failure (P8)."""
     folder_missing: bool = False
+    provenance_unreadable: bool = False
+    """Its provenance is damaged: the state is the database's, the rest is unknown."""
     stale: bool = False
     """The run of the version shown, which a rerun under way (or stopped) is making again
     (« périmée »): kept and still shown until the new version is complete."""
@@ -80,7 +86,7 @@ def _read_progress(folder: Path) -> ProgressView | None:
         return None
     try:
         progress = Progress.model_validate_json(path.read_text(encoding="utf-8"))
-    except (OSError, ValidationError):
+    except (OSError, ValueError):
         # Rewritten in one block at most once a second: a partial read is retried at the
         # next poll, nothing is lost.
         return None
@@ -92,6 +98,12 @@ def _read_progress(folder: Path) -> ProgressView | None:
         step=progress.step,
         steps=progress.steps,
     )
+
+
+@cache
+def _log_unreadable(run_id: str, reason: str) -> None:
+    """Once for each: the views are read again every few seconds."""
+    log.error("provenance of run %s unreadable: %s", run_id, reason)
 
 
 def stage_views(data: DataDir, chain: ChainConfig, session_id: str) -> list[StageView]:
@@ -160,7 +172,13 @@ def _run_view(
         # A run that never started has no folder; a finished one must have it (Finder?).
         view.folder_missing = row["status"] == "succeeded"
         return view
-    prov = read_provenance(folder)
+    try:
+        prov = read_provenance(folder)
+    except (OSError, ValueError) as exc:
+        # One damaged file must not hide the whole list of sessions (P8: it is said).
+        _log_unreadable(row["id"], str(exc))
+        view.provenance_unreadable = True
+        return view
     if prov is not None:
         view.state = prov.status
         view.duration_s = prov.duration_s

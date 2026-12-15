@@ -4,12 +4,14 @@ import { Banner } from "@astryxdesign/core/Banner";
 import { Button } from "@astryxdesign/core/Button";
 import { Dialog } from "@astryxdesign/core/Dialog";
 import { Text } from "@astryxdesign/core/Text";
-import { api, type ModelAction, type ModelsView } from "../api.ts";
+import { api, type Engine, type ModelAction, type ModelsView } from "../api.ts";
 import { useDevMode } from "../devMode.ts";
 import { gigabytes, percent } from "../models.ts";
+import { readEngines, useEngines } from "./Engines.tsx";
 import { Onboarding } from "./Onboarding.tsx";
 
 import {
+  engineStep,
   onStepsChanged,
   pendingNotices,
   settleReplacements,
@@ -23,7 +25,7 @@ import {
   type Replacing,
   type UpdateNotice,
 } from "../steps.ts";
-import { basePieces, lineStarted, progressLines } from "../onboarding.ts";
+import { basePieces, lineStarted, lineState, progressLines } from "../onboarding.ts";
 import { MissingDialog } from "./Missing.tsx";
 import { ICON, LABELS } from "./pieceWords.ts";
 
@@ -42,6 +44,8 @@ export function useUpdateNotices(recordingPage: boolean) {
   const [actions, setActions] = useState<ModelAction[]>([]);
   const [dismissed, setDismissed] = useState<string[]>([]);
   const [open, setOpen] = useState(false);
+  /** Whether the launch chose to open the window: no card flashes before it. */
+  const [launched, setLaunched] = useState(false);
   /** An update asked from the settings (« Remplacer… »): shown first, even if answered
    *  « later » in this window before. */
   const [asked, setAsked] = useState<string | null>(null);
@@ -49,6 +53,16 @@ export function useUpdateNotices(recordingPage: boolean) {
    *  opens again for it if it was closed (P8). */
   const [failed, setFailed] = useState<string | null>(null);
   const replacing = useRef<Replacing[]>([]);
+  /** The old models this page still has to remove: lost on reload, then asked again. */
+  const [clearing, setClearing] = useState<string[]>([]);
+  const readClearing = useCallback(
+    () => setClearing(replacing.current.flatMap((r) => r.remove)),
+    [],
+  );
+  // Unread: the updates are said as without it, from the models alone; the settings say why.
+  const { engines } = useEngines(
+    useCallback((message: string) => console.warn("updates: the engines:", message), []),
+  );
   const onRecordingPage = useRef(recordingPage);
   onRecordingPage.current = recordingPage;
 
@@ -67,6 +81,7 @@ export function useUpdateNotices(recordingPage: boolean) {
       try {
         models = await api.engineModels();
       } catch (e) {
+        setLaunched(true);
         // Said in the settings, where the models are read again.
         console.warn(
           "updates: the models could not be read:",
@@ -83,6 +98,8 @@ export function useUpdateNotices(recordingPage: boolean) {
         return [] as string[];
       });
       const recording = await api.recording().catch(() => "unknown" as const);
+      const known: Engine[] = await readEngines().catch(() => []);
+      const sessions = await api.sessions().catch(() => null);
       if (gone) return;
       // Kept for the Transcription tab, which then opens at once (steps.ts); after the kept
       // steps are read, so the dot never counts one kept for good.
@@ -90,9 +107,16 @@ export function useUpdateNotices(recordingPage: boolean) {
       setView(models);
       setActions(models.actions);
       setDismissed(kept);
-      const left = pendingNotices(updateNotices(models), kept);
-      if (left.length && recording === null && !onRecordingPage.current)
+      const left = pendingNotices(updateNotices(models, known), kept);
+      // The engine's comes first: never over a processing, nor once its download runs.
+      // Nor over a download (a renewal under way, said by the engine as missing).
+      const busyNow =
+        models.actions.some((a) => a.state === "running") ||
+        (left[0]?.kind === "engine" &&
+          (sessions === null || sessions.some((s) => s.job_state === "running")));
+      if (left.length && recording === null && !busyNow && !onRecordingPage.current)
         setOpen(true);
+      setLaunched(true);
     })();
     return () => {
       gone = true;
@@ -142,7 +166,7 @@ export function useUpdateNotices(recordingPage: boolean) {
       actions,
     );
     replacing.current = left;
-    if (!ready.length) return;
+    if (!ready.length) return readClearing();
     void (async () => {
       try {
         for (const key of ready.flatMap((r) => r.remove))
@@ -164,8 +188,9 @@ export function useUpdateNotices(recordingPage: boolean) {
           (e as Error).message,
         );
       }
+      readClearing();
     })();
-  }, [view, actions, reload]);
+  }, [view, actions, reload, readClearing]);
 
   /** What the user chose, done: each action asked of the service; a refusal is thrown, to
    *  be said in the window. */
@@ -173,6 +198,7 @@ export function useUpdateNotices(recordingPage: boolean) {
     async (notice: UpdateNotice, choice: Choice) => {
       const drop = () => {
         replacing.current = replacing.current.filter((r) => r.id !== notice.id);
+        readClearing();
       };
       if (choice.kind === "later") return drop();
       if (choice.kind === "keep") {
@@ -180,7 +206,15 @@ export function useUpdateNotices(recordingPage: boolean) {
         setDismissed(await api.dismissSteps([notice.id]));
         return;
       }
-      if (choice.kind === "replace")
+      if (
+        notice.kind === "engine" &&
+        notice.renew.length &&
+        (await api.sessions()).some((s) => s.job_state === "running")
+      )
+        throw new Error(
+          "Un traitement est en cours et se sert du moteur : attendez sa fin, ou arrêtez-le.",
+        );
+      if ((choice.kind === "replace" || choice.kind === "update") && notice.remove.length)
         replacing.current = [
           ...replacing.current,
           {
@@ -195,6 +229,7 @@ export function useUpdateNotices(recordingPage: boolean) {
               .map((a) => a.started_at),
           },
         ];
+      readClearing();
       let refused: unknown = null;
       try {
         if (choice.kind === "removeOld")
@@ -202,8 +237,11 @@ export function useUpdateNotices(recordingPage: boolean) {
         if (choice.kind === "removeEnvironments")
           for (const path of notice.removeEnvironments)
             await api.removeEnvironment(path);
+        // What the sessions lack first: an old model goes only once all the rest is asked.
         for (const key of notice.download) await api.downloadModel(key);
         for (const name of notice.install) await api.installEnvironment(name);
+        if (notice.kind === "engine")
+          for (const key of notice.renew) await api.replaceModel(key);
       } catch (e) {
         drop();
         refused = e;
@@ -220,7 +258,7 @@ export function useUpdateNotices(recordingPage: boolean) {
       }
       if (refused) throw refused;
     },
-    [actions, refreshActions, reload],
+    [actions, refreshActions, reload, readClearing],
   );
 
   /** A download or an install stopped from the window (it resumes next time). */
@@ -232,12 +270,15 @@ export function useUpdateNotices(recordingPage: boolean) {
     [refreshActions],
   );
 
-  const notices = view ? pendingNotices(updateNotices(view), dismissed) : [];
+  const notices = view ? pendingNotices(updateNotices(view, engines ?? []), dismissed) : [];
   return {
     notices,
+    engines: engines ?? [],
     actions,
+    clearing,
     open,
     setOpen,
+    launched,
     asked,
     /** Opens the window on this update. */
     openOn: useCallback((id: string) => {
@@ -263,6 +304,8 @@ export function UpdateNoticesDialog({
   onAskedAnswered,
   actions,
   failed,
+  waiting = 0,
+  clearing,
   onChoose,
   onStop,
   onClose,
@@ -276,6 +319,10 @@ export function UpdateNoticesDialog({
   onAskedAnswered?: () => void;
   actions: ModelAction[];
   failed: string | null;
+  /** The sessions that wait for the engine's update. */
+  waiting?: number;
+  /** The old models on their way out, once their successor is there. */
+  clearing: string[];
   onChoose: (notice: UpdateNotice, choice: Choice) => Promise<void>;
   onStop: (action: ModelAction) => Promise<void>;
   onClose: () => void;
@@ -294,7 +341,7 @@ export function UpdateNoticesDialog({
   /** « Ce qui manque » closed: « later » for this session, whatever lacks by then. */
   const [lackingLater, setLackingLater] = useState(false);
   const queue = stillAsked(notices, passed, asked, lackingLater).filter(
-    (n) => !(working && sameUpdate(n, working)),
+    (n) => !(working && sameUpdate(n, working, clearing)),
   );
   const shown = working ?? queue[0] ?? null;
   const next = queue[0] ?? null;
@@ -318,6 +365,27 @@ export function UpdateNoticesDialog({
   useEffect(() => {
     if (failed) setWorking(null);
   }, [failed]);
+  // The engine's update already under way (asked before this page was opened): followed.
+  const underWay =
+    working === null &&
+    shown?.kind === "engine" &&
+    actions.some((a) => a.state === "running" && concerns(shown, a));
+  useEffect(() => {
+    if (underWay) setWorking(shown);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once it starts
+  }, [underWay]);
+  // Nothing runs any more and something was not asked, or was refused: the choices again.
+  const step = working?.kind === "engine" ? engineStep(working, notices, actions, clearing) : null;
+  useEffect(() => {
+    if (step !== "again" || !working) return;
+    setPassed((ids) => ids.filter((id) => id !== working.id));
+    setWorking(null);
+  }, [step, working]);
+  // Closed while nothing runs: opened again on the choices, never on a frozen « en cours ».
+  useEffect(() => {
+    if (!isOpen && working && !actions.some((a) => a.state === "running" && concerns(working, a)))
+      setWorking(null);
+  }, [isOpen, working, actions]);
   // Every update answered: the window has nothing more to say.
   useEffect(() => {
     if (isOpen && shown === null && passed.length) onClose();
@@ -383,20 +451,50 @@ export function UpdateNoticesDialog({
   };
 
   // Being done: what runs for it, what stopped, whether it is over.
-  const live = notices.find((n) => sameUpdate(n, shown)) ?? null;
-  const own = (a: ModelAction) =>
-    (a.kind === "model" && shown.download.includes(a.name)) ||
-    (a.kind === "environment" && shown.install.includes(a.name));
+  const live = notices.find((n) => sameUpdate(n, shown, clearing)) ?? null;
+  const own = (a: ModelAction) => concerns(shown, a);
   const running = actions.filter((a) => own(a) && a.state === "running");
   const stopped = actions.filter(
     (a) => own(a) && (a.state === "failed" || a.state === "cancelled"),
   );
-  const done = working !== null && live === null && running.length === 0;
+  const done =
+    step !== null
+      ? step === "done"
+      : working !== null && live === null && running.length === 0;
+  const fetched = step === "settling";
+  // Renewed: removed before its download, so gone once that was asked here, even stopped.
+  // Replaced: once the update is done.
+  const oldGone =
+    shown.kind === "engine" &&
+    working !== null &&
+    shown.renew.every((key) => actions.some((a) => a.kind === "model" && a.name === key)) &&
+    (shown.remove.length === 0 || done);
+  // The engine's pieces make one tile: their progress as one.
+  const whole =
+    shown.kind === "engine"
+      ? lineState(
+          {
+            key: shown.id,
+            label: shown.title,
+            models: [...shown.download, ...shown.renew],
+            environments: shown.install,
+          },
+          { readiness: { missing: [] } },
+          actions,
+        )
+      : null;
   const error = failed ?? refused;
 
   const [primary, other] = [...shown.choices].sort(
     (a, b) => Number(b.recommended) - Number(a.recommended),
   );
+  const stopAll = async (some: ModelAction[]) => {
+    try {
+      for (const action of some) await onStop(action);
+    } catch (e) {
+      setRefused((e as Error).message);
+    }
+  };
   const progressOf = (key: string) =>
     actions.find(
       (a) => a.kind === "model" && a.name === key && a.state === "running",
@@ -417,8 +515,12 @@ export function UpdateNoticesDialog({
             ? shown.title
             : done
               ? "C'est fait"
-              : shown.kind === "replacement" && shown.download.length
-                ? "Remplacement en cours"
+              : shown.kind === "engine"
+                ? stopped.length && !running.length
+                  ? "La mise à jour n'est pas finie"
+                  : "Mise à jour en cours"
+                : shown.kind === "replacement" && shown.download.length
+                  ? "Remplacement en cours"
                 : "C'est en cours"}
         </h2>
         {error && (
@@ -430,30 +532,49 @@ export function UpdateNoticesDialog({
             onDismiss={() => (failed ? onFailedRead() : setRefused(null))}
           />
         )}
-        {working === null && <p className="cl-onb__text">{shown.explanation}</p>}
+        {working === null && shown.explanation && (
+          <p className="cl-onb__text">
+            {shown.explanation}
+            {shown.kind === "engine" && waiting > 0 && ` ${waiting} ${waiting > 1 ? "attendent" : "attend"}.`}
+          </p>
+        )}
         <div
           className="cl-update__tiles"
-          data-swap={shown.kind === "replacement" && shown.tiles.length === 2 || undefined}
+          data-swap={(shown.kind !== "cleanup" && shown.tiles.length === 2) || undefined}
         >
           {shown.tiles.map((tile, i) => {
             const Icon = ICON[tile.piece];
-            const running = working !== null && tile.role === "new" ? progressOf(tile.key) : null;
-            const measured = running ? percent(running) : null;
-            const halted =
-              working !== null && tile.role === "new"
-                ? (stopped.find((a) => a.kind === "model" && a.name === tile.key) ?? null)
-                : null;
-            const share = done ? 100 : (measured ?? 0);
+            const followed = working !== null && tile.role === "new";
+            const current = !followed
+              ? []
+              : whole
+                ? running
+                : [progressOf(tile.key)].filter((a) => a !== null);
+            const measured = !current.length
+              ? null
+              : whole
+                ? whole.kind === "running"
+                  ? whole.percent
+                  : null
+                : percent(current[0]);
+            const halted = !followed
+              ? null
+              : ((whole
+                  ? stopped[0]
+                  : stopped.find((a) => a.kind === "model" && a.name === tile.key)) ?? null);
+            // Downloaded: there, even while the old one goes and the engine is read again.
+            const there = done || (followed && fetched);
+            const share = there ? 100 : (measured ?? 0);
             return (
               <Fragment key={tile.key}>
-                {i > 0 && shown.kind === "replacement" && (
+                {i > 0 && shown.kind !== "cleanup" && (
                   <span className="cl-update__arrow" aria-hidden>
                     <ArrowRight size={20} strokeWidth={2} />
                   </span>
                 )}
                 <div className="cl-onb__tile" data-old={tile.role === "old" || undefined}>
                   {working !== null && tile.role === "new" ? (
-                    <span className="cl-ring" data-done={done || undefined}>
+                    <span className="cl-ring" data-done={there || undefined}>
                       <svg viewBox="0 0 44 44" aria-hidden>
                         <circle className="cl-ring__track" cx="22" cy="22" r="20" />
                         <circle
@@ -468,7 +589,7 @@ export function UpdateNoticesDialog({
                         />
                       </svg>
                       <span className="cl-ring__icon">
-                        {done ? (
+                        {there ? (
                           <Check size={16} strokeWidth={2.5} aria-hidden />
                         ) : (
                           <Icon size={18} strokeWidth={1.75} aria-hidden />
@@ -489,11 +610,11 @@ export function UpdateNoticesDialog({
                   ) : (
                     <div className="cl-missing__foot">
                       <div className="cl-missing__row">
-                        {running ? (
+                        {current.length > 0 ? (
                           <button
                             type="button"
                             className="cl-linkbtn cl-missing__act"
-                            onClick={() => void onStop(running)}
+                            onClick={() => void stopAll(current)}
                           >
                             Arrêter
                           </button>
@@ -502,9 +623,9 @@ export function UpdateNoticesDialog({
                         )}
                         <span className="cl-onb__pct">
                           {tile.role === "new"
-                            ? done
+                            ? there
                               ? "Prêt"
-                              : running
+                              : current.length > 0
                                 ? measured === null
                                   ? "En cours"
                                   : `${measured} %`
@@ -513,9 +634,11 @@ export function UpdateNoticesDialog({
                                     ? "Échoué"
                                     : "Arrêté"
                                   : "En attente"
-                            : done
+                            : (shown.kind === "engine" ? oldGone : done)
                               ? "Supprimé"
-                              : "En attente"}
+                              : done
+                                ? "Encore là"
+                                : "En attente"}
                         </span>
                       </div>
                     </div>
@@ -547,7 +670,8 @@ export function UpdateNoticesDialog({
         )}
         {working !== null && !done && running.length > 0 && (
           <p className="cl-onb__text">
-            Vous pouvez fermer cette fenêtre : le remplacement continue.
+            Vous pouvez fermer cette fenêtre :{" "}
+            {shown.kind === "engine" ? "la mise à jour" : "le remplacement"} continue.
           </p>
         )}
         {stopped.map((action) => (
@@ -577,14 +701,26 @@ export function UpdateNoticesDialog({
           <div className="cl-onb__actions cl-onb__actions--end">
             <div className="cl-onb__right">
               {stopped.length > 0 && running.length === 0 && (
-                <Button
-                  label="Revenir aux choix"
-                  variant="ghost"
-                  onClick={() => {
-                    setPassed((ids) => ids.filter((id) => id !== shown.id));
-                    setWorking(null);
-                  }}
-                />
+                // No longer offered once an old piece is gone: the engine's card has the rest.
+                shown.kind === "engine" && !notices.some((n) => n.kind === "engine") ? (
+                  <Button
+                    label="Voir dans les Réglages"
+                    variant="ghost"
+                    onClick={() => {
+                      onClose();
+                      window.location.hash = "#/reglages?onglet=transcription";
+                    }}
+                  />
+                ) : (
+                  <Button
+                    label="Revenir aux choix"
+                    variant="ghost"
+                    onClick={() => {
+                      setPassed((ids) => ids.filter((id) => id !== shown.id));
+                      setWorking(null);
+                    }}
+                  />
+                )
               )}
               <Button
                 label={next ? "Suivant" : "Fermer"}
@@ -599,9 +735,22 @@ export function UpdateNoticesDialog({
   );
 }
 
-/** The same update, whatever its form: a replacement by its old model, a cleanup or an
- *  install by its id. */
-function sameUpdate(a: UpdateNotice, b: UpdateNotice): boolean {
+/** Whether a download or an install is one of this update's. */
+function concerns(notice: UpdateNotice, a: ModelAction): boolean {
+  return a.kind === "environment"
+    ? notice.install.includes(a.name)
+    : notice.download.includes(a.name) ||
+        (notice.kind !== "install" && notice.renew.includes(a.name));
+}
+
+/** Whether `a`, as it stands, is still the update `b` being done: a replacement by its old
+ *  model, a cleanup or an install by its id. The engine's is over once its old models went. */
+function sameUpdate(a: UpdateNotice, b: UpdateNotice, clearing: string[]): boolean {
+  if (b.kind === "engine")
+    return (
+      a.kind === "engine" ||
+      (a.kind === "replacement" && a.remove.every((key) => clearing.includes(key)))
+    );
   if (a.kind !== b.kind) return false;
   if (a.kind === "replacement") return a.remove.join() === b.remove.join();
   return a.id === b.id;

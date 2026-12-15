@@ -29,7 +29,7 @@ import {
   Counter,
   Faces,
   useAttendees,
-  type Attendees,
+  whoSaid,
 } from "../components/AttendeesSheet.tsx";
 import { LiveWave } from "../components/LiveWave.tsx";
 import { LevelMeter } from "../components/LevelMeter.tsx";
@@ -811,6 +811,7 @@ export function RecordingPage({
               known={everyone ?? people}
               attendees={attendees}
               onPeopleChanged={loadPeople}
+              error={error}
               onError={setError}
             />
           )}
@@ -821,17 +822,6 @@ export function RecordingPage({
       )}
     </div>
   );
-}
-
-/** Who is named, and how many are not: « Marie, Paul · 2 sans nom ». */
-function whoSaid(attendees: Attendees, people: Person[]): string {
-  const names = attendees.ids
-    .map((id) => people.find((p) => p.id === id)?.name)
-    .filter(Boolean)
-    .join(", ");
-  const unnamed = attendees.count - attendees.ids.length;
-  const rest = unnamed > 0 ? `${unnamed} sans nom` : "";
-  return [names, rest].filter(Boolean).join(" · ") || "Personne pour l'instant";
 }
 
 /** The alerts of a microphone added: it never stops the main recording. */

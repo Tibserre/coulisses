@@ -13,7 +13,7 @@ import sqlite3
 from importlib.metadata import version as installed_version
 from typing import Literal
 
-from coulisses.api import read_provenance
+from coulisses.api import DEFAULT_PROFILE, read_provenance
 from pydantic import BaseModel
 
 from coulisses_app import jobs, languages, spaces
@@ -34,6 +34,8 @@ class Version(BaseModel):
     min_voices: int | None
     """The minimum of voices its voice separation was asked for (P3)."""
     engine_version: str | None
+    profile: str | None = None
+    """The engine (a product profile, ADR 0100) it was asked of, from its processing."""
     corrections: int
     """Corrections in force on it (carried over ones included)."""
     carried: int | None = None
@@ -93,6 +95,16 @@ def _ancestors(conn: sqlite3.Connection, run_id: str) -> dict[str, str]:
             )
         ]
     return found
+
+
+def shown_profile(data: DataDir, session_id: str) -> str | None:
+    """The engine (ADR 0100) of the version shown; None before the first one."""
+    conn = connect(data)
+    try:
+        params = _params(conn, _shown(conn, session_id))
+        return params.profile if params is not None else None
+    finally:
+        conn.close()
 
 
 AUDIO_GONE = (
@@ -175,7 +187,7 @@ def request_rerun(
     rerun: Rerun,
     *,
     attendees: int | None,
-    profile: str,
+    profile: str | None = None,
     language: str | None = None,
 ) -> int:
     """Queue a rerun of the shown version: the transcription (with the space's glossary as
@@ -183,7 +195,8 @@ def request_rerun(
     kept (`all`, ADR 0066: the glossary of today, and `attendees`, else the shown version's
     minimum). `language`: for the transcription (`transcribe`, `all`), checked against the
     engine's by the caller; by default the shown version's (ADR 0072). The voices alone keep
-    the text, so its language."""
+    the text, so its language. `profile`: another engine only with `all`, a version never
+    mixing two of them (ADR 0100); by default the shown version's."""
     if attendees is not None and attendees < 1:
         raise SpaceError("Il faut au moins une personne présente.")
     conn = connect(data)
@@ -203,6 +216,12 @@ def request_rerun(
         if _audio_removed(conn, session_id):
             raise SpaceError(AUDIO_GONE)
         chain = _ancestors(conn, shown)
+        made_with = _params(conn, shown)
+        profile_shown = made_with.profile if made_with is not None else DEFAULT_PROFILE
+        if rerun != "all" and profile is not None and profile != profile_shown:
+            raise SpaceError(
+                "Un autre moteur refait tout le traitement : choisissez « Tout refaire »."
+            )
         shown_language = transcription_language(data, session_id, chain.get("transcribe"))
         if rerun == "diarize":
             if language is not None and shown_language is not None and language != shown_language:
@@ -241,7 +260,7 @@ def request_rerun(
         job_id = jobs.enqueue_rerun(
             conn,
             session_id,
-            profile=profile,
+            profile=profile or profile_shown,
             rerun=rerun,
             reuse=reuse,
             attendees=attendees,
@@ -320,6 +339,7 @@ def list_versions(data: DataDir, session_id: str) -> Versions:
                 origin=params.rerun if params is not None and params.rerun else "first",
                 min_voices=voices[row["id"]],
                 engine_version=row["engine_version"],
+                profile=params.profile if params is not None else None,
                 corrections=corrections.get(row["id"], 0),
                 carried=counts[0] if counts else None,
                 not_carried=counts[1] if counts else None,

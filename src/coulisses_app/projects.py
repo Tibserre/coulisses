@@ -146,3 +146,23 @@ def set_session_project(data: DataDir, session_id: str, project_id: int | None) 
             conn.execute("UPDATE session SET project_id = ? WHERE id = ?", (project_id, session_id))
     finally:
         conn.close()
+
+
+def set_sessions_project(data: DataDir, session_ids: list[str], project_id: int | None) -> None:
+    """Several sessions into one project, or into none, all or nothing."""
+    conn = connect(data)
+    try:
+        for session_id in session_ids:
+            row = conn.execute(
+                "SELECT space_id FROM session WHERE id = ?", (session_id,)
+            ).fetchone()
+            if row is None:
+                raise NotFoundError("Séance introuvable.")
+            check(conn, row["space_id"], project_id)
+        with conn:
+            conn.executemany(
+                "UPDATE session SET project_id = ? WHERE id = ?",
+                [(project_id, s) for s in session_ids],
+            )
+    finally:
+        conn.close()

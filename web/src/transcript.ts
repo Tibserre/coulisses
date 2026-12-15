@@ -3,6 +3,7 @@
  * untranscribed stretches in between, a heading at each chapter, each line with its voice.
  * Times are the engine's, measured or absent: nothing here estimates one (P2).
  */
+import { formatClock } from "./format.ts";
 import type {
   CorrectedView,
   EditInfo,
@@ -692,6 +693,59 @@ export function askFor(
   return person ? { person, merge: hasVoice(person, speaker, voices) } : null;
 }
 
+/** The voices recognised in a session (ADR 0057): those without a name whose voice seems
+ *  to be a person of the space, each with what « C'est … ? » asks (merge: that person
+ *  already has a voice here). Only proposals: a name is set by a yes (P3). */
+export function recognised(
+  voices: readonly Speaker[],
+  people: readonly Person[],
+): { voice: Speaker; person: Person; merge: boolean }[] {
+  return voices.flatMap((voice) => {
+    const ask = askFor(voice, people, voices);
+    return ask ? [{ voice, ...ask }] : [];
+  });
+}
+
+/** Those one « Oui » may name together: never a merge (it is asked alone, « C'est aussi
+ *  Marie ? », ADR 0090), and one voice per person (a second one would merge into the
+ *  first); the others are answered one by one. */
+export function askedTogether<T extends { person: Person; merge: boolean }>(asked: readonly T[]): T[] {
+  const seen = new Set<number>();
+  return asked.filter((r) => {
+    if (r.merge || seen.has(r.person.id)) return false;
+    seen.add(r.person.id);
+    return true;
+  });
+}
+
+/** Whether to offer to recognise voices (ADR 0103): a voice was just named here, outside
+ *  « Qui parle ? », in a space that does not recognise voices and was never asked, and the
+ *  session has a voice named after a person (a character does not count). */
+export function offerDue(
+  space: { voice_recognition: boolean; voice_recognition_offered: boolean } | undefined,
+  namedHere: boolean,
+  guideOpen: boolean,
+  voices: readonly Speaker[],
+): boolean {
+  return (
+    namedHere &&
+    !guideOpen &&
+    !!space &&
+    !space.voice_recognition &&
+    !space.voice_recognition_offered &&
+    voices.some((v) => v.named && v.person_id != null && !v.character)
+  );
+}
+
+/** What the session's header asks of the voices recognised: « Marie, Paul et Léa ? »,
+ *  each person once. */
+export function whoAsk(names: readonly string[]): string {
+  const once = [...new Set(names)];
+  const list =
+    once.length > 1 ? `${once.slice(0, -1).join(", ")} et ${once.at(-1)}` : (once[0] ?? "");
+  return `${list} ?`;
+}
+
 /** A measured peak (dBFS) as a bar's height, 0 to 1: the last 60 dB shown, silence flat. */
 export function waveHeight(db: number): number {
   return Math.min(1, Math.max(0, (db + 60) / 60));
@@ -707,12 +761,16 @@ export function redoByLine(notCarried: readonly NotCarried[]): Map<number, NotCa
   return lines;
 }
 
-/** What a correction is called: one of a batch (« Tout remplacer ») says how many lines
- *  of the batch are in the same state (a line can be undone alone, by its reset). */
+/** What a correction is called: one of a batch says how many of the batch are in the
+ *  same state: lines of « Tout remplacer » (a line can be undone alone, by its reset), or
+ *  voices named by one « Oui » (ADR 0103). */
 export function editLabel(edit: EditInfo, edits: readonly EditInfo[]): string {
   if (!edit.batch) return edit.description;
-  const lines = edits.filter((e) => e.batch === edit.batch && e.reverted === edit.reverted).length;
-  return lines > 1 ? `Texte corrigé sur ${lines} répliques` : edit.description;
+  const n = edits.filter((e) => e.batch === edit.batch && e.reverted === edit.reverted).length;
+  if (n < 2) return edit.description;
+  return edit.kind === "assign_speaker" || edit.kind === "merge_speakers"
+    ? `${n} voix nommées`
+    : `Texte corrigé sur ${n} répliques`;
 }
 
 /** The corrections as listed, latest first: a batch once, in the place of its latest
@@ -730,4 +788,22 @@ export function listedEdits(edits: readonly EditInfo[]): EditInfo[] {
   return [...edits]
     .reverse()
     .flatMap((e) => (!e.batch ? [e] : seen.has(e.batch) ? [] : (seen.add(e.batch), [shownFor.get(e.batch)!])));
+}
+
+/** Where a click on a word plays from: its measured start, or nothing (a word typed, or
+ *  without a time from the engine, never plays: no time is made up, P2). */
+export function playFrom(words: readonly { start: number | null }[], index: number | null): number | null {
+  return index == null ? null : (words[index]?.start ?? null);
+}
+
+/** The time in a line's margin is its play button. On the line being heard it pauses, and
+ *  then goes on where the sound stopped; elsewhere it plays from the line's start. */
+export function timeButton(
+  t: number,
+  current: boolean,
+  playing: boolean,
+): { label: string; toggles: boolean } {
+  if (current && playing) return { label: "Mettre en pause", toggles: true };
+  if (current) return { label: "Reprendre la lecture", toggles: true };
+  return { label: `Lire à partir de ${formatClock(t)}`, toggles: false };
 }

@@ -329,6 +329,20 @@ test("outside developer mode, what the processing uses and is sound is one line 
   assert.deepEqual(quiet.apart.map((r) => r.key), []);
   assert.equal(quiet.old.size, 0);
   assert.deepEqual(quiet.apartEnvironments.map((e) => e.name), ["diarizen-old"]);
+  // Needed by the other engine only (ADR 0100): in use, never « not used any more ».
+  const theirs = (required: boolean) => ({
+    ...v.inventory,
+    models: [...v.inventory.models, { ...installed("autre", 1_000), required }],
+  });
+  const apart = (required: boolean) =>
+    quietRows(
+      modelRows({ ...v, inventory: theirs(required) }, []).map((r) =>
+        r.key === "autre" ? { ...r, required: false } : r,
+      ),
+      theirs(required),
+    ).apart.map((r) => r.key);
+  assert.deepEqual(apart(true), []);
+  assert.deepEqual(apart(false), ["autre"]);
   // The tools: the environments in use and their Python, the cache apart from the total.
   assert.equal(quiet.tools, 1_365_000_000);
 });

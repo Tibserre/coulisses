@@ -3,6 +3,7 @@
  *  (attribution), which joins them. Each disc's share comes from what the engine publishes
  *  (progress.json): nothing is made up; a stage with no progress counts as not started. */
 import type { StageView } from "./api.ts";
+import { formatClock } from "./format.ts";
 
 /** Within « Le texte »: the transcription is most of the work, the alignment the rest. A
  *  share of the disc, not a measured time. */
@@ -61,6 +62,9 @@ const DEFAULT_PACE: Record<string, number> = {
   attribute: 0,
 };
 
+/** What `DEFAULT_PACE` adds up to; an engine that says its own time scales it. */
+const DEFAULT_PER_HOUR = 10;
+
 /** Minutes this stage has left: what the learned pace says, leaning towards what it shows
  *  (time since it started, over the share done) as that share grows (ADR 0096). */
 function stageMinutes(
@@ -68,10 +72,11 @@ function stageMinutes(
   hours: number,
   pace: Partial<Record<string, number>>,
   now: number,
+  perHour: number,
 ): number {
   if (!stage) return 0;
   const done = share(stage);
-  const learned = hours * (pace[stage.stage] ?? DEFAULT_PACE[stage.stage] ?? 0) * (1 - done);
+  const learned = hours * (pace[stage.stage] ?? (DEFAULT_PACE[stage.stage] ?? 0) * (perHour / DEFAULT_PER_HOUR)) * (1 - done);
   const started = stage.started_at ? Date.parse(stage.started_at) : NaN;
   const running = !stage.stale && (stage.state === "running" || stage.state === "stalled");
   if (!running || done <= 0 || !Number.isFinite(started)) return learned;
@@ -84,13 +89,14 @@ function stageMinutes(
 
 /** `before`: the shares shown until now, for this session. A disc never goes back: when
  *  the engine starts a new phase from zero, it waits where it was. `pace`: learned on
- *  this Mac, by stage (absent: about ten minutes per hour). */
+ *  this Mac, by stage; absent: `perHour`, the engine's own order of magnitude (ADR 0100). */
 export function processingDiscs(
   stages: StageView[],
   durationS: number | null,
   before: Pick<Discs, "text" | "voices"> | null = null,
   pace: Partial<Record<string, number>> = {},
   now: number = Date.now(),
+  perHour: number = DEFAULT_PER_HOUR,
 ): Discs {
   const by = new Map(stages.map((s) => [s.stage, s]));
   const parts = Object.entries(TEXT_WEIGHTS).filter(([name]) => by.has(name));
@@ -104,7 +110,7 @@ export function processingDiscs(
   );
   const voices = Math.max(before?.voices ?? 0, share(by.get("diarize")));
   const hours = (durationS ?? 0) / 3600;
-  const minutes = (name: string) => stageMinutes(by.get(name), hours, pace, now);
+  const minutes = (name: string) => stageMinutes(by.get(name), hours, pace, now, perHour);
   // The two run side by side: what is left is what the slower one has left, then the join.
   const left =
     Math.max(minutes("transcribe") + minutes("align"), minutes("diarize")) +
@@ -124,6 +130,18 @@ export function processingDiscs(
   };
 }
 
+/** The processing as one share, 0 to 1: the slower of the two sides, whole once « Qui a dit
+ *  quoi » joins them. The line of the session's page and the figure of the column. */
+export function processingLine(
+  stages: StageView[],
+  before: Pick<Discs, "text" | "voices"> | null = null,
+): { share: number; discs: Discs } {
+  const discs = processingDiscs(stages, null, before);
+  return { share: lineOf(discs), discs };
+}
+
+export const lineOf = (discs: Discs): number => (discs.joining ? 1 : Math.min(discs.text, discs.voices));
+
 /** The minutes shown never go up when the estimate wavers, and come down at most one a
  *  second when it drops (`seconds`: since the last change shown): it slides there, never
  *  jumps (ADR 0096). */
@@ -134,6 +152,17 @@ export function shownMinutes(
 ): number | null {
   if (now === null || was === null) return now ?? was;
   return now >= was ? was : seconds >= 1 ? Math.max(now, was - 1) : was;
+}
+
+/** The digits of two numbers, paired from the right: what each place shows now and showed
+ *  before ("" where a number has no digit). Only a place that changed turns. */
+export function rollDigits(now: number, was: number): { now: string; was: string }[] {
+  const a = String(now), b = String(was);
+  const n = Math.max(a.length, b.length);
+  return Array.from({ length: n }, (_, i) => ({
+    now: a[a.length - n + i] ?? "",
+    was: b[b.length - n + i] ?? "",
+  }));
 }
 
 /** The line slides instead of filling while it reads 0 %, a stage running: the same rule
@@ -165,18 +194,11 @@ export function secondsLeft(at: string, now: number): number {
   return Number.isFinite(target) ? Math.max(0, Math.ceil((target - now) / 1000)) : 0;
 }
 
-/** What is left of the wait for the people present (ADR 0069), said plainly, with whom it
- *  will start by itself (those checked are saved at once). */
-export function waitLeft(seconds: number, present: number): string {
-  if (seconds <= 0) return "Le traitement démarre.";
-  const minutes = Math.floor(seconds / 60);
-  const rest = seconds % 60;
-  const when =
-    seconds < 60
-      ? `${seconds} s`
-      : `${minutes} min${rest ? ` ${String(rest).padStart(2, "0")}` : ""}`;
-  const whom = present ? `avec ${present} ${present > 1 ? "présents" : "présent"}` : "sans présents";
-  return `Le traitement démarre seul dans ${when}, ${whom}.`;
+/** What is left of the wait for the people present (ADR 0069), said plainly. */
+export function waitLeft(seconds: number): string {
+  return seconds > 0
+    ? `Démarre seul dans ${formatClock(seconds)}`
+    : "Le traitement démarre.";
 }
 
 /** The people present from how many there were and those named (ADR 0069): the named ones

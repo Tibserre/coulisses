@@ -22,12 +22,14 @@ from coulisses.api import (
     Inventory,
     ModelActionCode,
     ModelActionError,
+    ProductProfile,
     Readiness,
     catalog,
     download,
     install_bundled,
     install_environment,
     installed,
+    product_profiles,
     readiness,
     remove,
     remove_environment,
@@ -149,6 +151,7 @@ class EngineModels:
         read_catalog: Callable[[], Catalog] = catalog,
         read_installed: Callable[..., Inventory] = installed,
         read_readiness: Callable[..., Readiness] = readiness,
+        read_products: Callable[[], tuple[ProductProfile, ...]] = product_profiles,
         fetch: Callable[..., Any] = download,
         install: Callable[..., Any] = install_environment,
         discard: Callable[..., None] = remove,
@@ -164,6 +167,8 @@ class EngineModels:
         self._catalog = read_catalog
         self._installed = read_installed
         self._readiness = read_readiness
+        self.products = read_products
+        """The engines offered to the user, the shipped default first (ADR 0100)."""
         self._fetch = fetch
         self._install = install
         self._discard = discard
@@ -185,12 +190,20 @@ class EngineModels:
 
     # -- reading ------------------------------------------------------------------------
 
-    def view(self) -> ModelsView:
-        """Everything the section shows (measures the sizes on disk: about a second)."""
+    def catalog(self) -> Catalog:
+        return self._catalog()
+
+    def inventory(self) -> Inventory:
+        """What is on disk, measured (about a second)."""
+        return self._installed(root=self._root)
+
+    def view(self, profile: str | None = None) -> ModelsView:
+        """Everything the section shows (measures the sizes on disk: about a second), for
+        this engine (the shipped one by default)."""
         return ModelsView(
             catalog=self._catalog(),
             inventory=self._installed(root=self._root),
-            readiness=self._readiness(self.profile, root=self._root),
+            readiness=self.ready(profile),
             actions=self.actions(),
         )
 
@@ -198,8 +211,8 @@ class EngineModels:
         with self._lock:
             return [t.model_copy() for t in self._tasks.values()]
 
-    def ready(self) -> Readiness:
-        return self._readiness(self.profile, root=self._root)
+    def ready(self, profile: str | None = None) -> Readiness:
+        return self._readiness(profile or self.profile, root=self._root)
 
     # -- actions ------------------------------------------------------------------------
 
@@ -358,6 +371,19 @@ class EngineModels:
             ) from exc
         with self._lock:
             self._tasks.pop(("model", name), None)
+
+    def replace(self, name: str) -> ModelAction:
+        """A model damaged or of an old revision, removed and downloaded again at once: asked
+        by the user. The engine downloads one only where there is none; the language it serves
+        is no reason to keep it (ADR 0072), since it comes back."""
+        found = next((m for m in self.inventory().models if m.key == name), None)
+        if found is None or not (found.state == "altered" or found.outdated):
+            raise ModelsError("Ce modèle n'est ni abîmé ni d'une ancienne version.")
+        if not found.in_catalog:
+            raise ModelsError("Ce modèle ne se télécharge plus : il ne peut pas être remplacé.")
+        self._shipped_copy(name)  # refused before anything is removed
+        self.remove(name)
+        return self.start("model", name)
 
     def remove_environment(self, path: str) -> None:
         """An environment that only takes space (an older lock's, or an interrupted

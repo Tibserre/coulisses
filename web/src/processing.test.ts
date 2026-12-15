@@ -8,6 +8,8 @@ import {
   lineSlides,
   finishingOver,
   processingDiscs,
+  processingLine,
+  rollDigits,
   shownMinutes,
   stepValue,
   toggleAttendee,
@@ -105,6 +107,13 @@ test("the pace learned on this Mac comes first, then what the stage shows", () =
     processingDiscs([stage("diarize", "stalled", [1, 2])], 7200, null, pace, now).minutesLeft,
     20,
   );
+});
+
+test("with no history, the engine's own time is taken (ADR 0100)", () => {
+  const stages = [stage("transcribe", "pending"), stage("align", "pending"), stage("diarize", "pending")];
+  assert.equal(processingDiscs(stages, 7200, null, {}, undefined, 6).minutesLeft, 12);
+  // What this Mac learned still comes first.
+  assert.equal(processingDiscs(stages, 7200, null, { diarize: 10 }, undefined, 3).minutesLeft, 20);
 });
 
 test("a stage with no history keeps about ten minutes per hour", () => {
@@ -213,10 +222,9 @@ test("the wait for the people present is counted down, never below zero", async 
   assert.equal(secondsLeft("2026-10-29T10:01:40Z", now), 100);
   assert.equal(secondsLeft("2026-10-29T09:59:00Z", now), 0);
   assert.equal(secondsLeft("pas une date", now), 0);
-  assert.equal(waitLeft(100, 0), "Le traitement démarre seul dans 1 min 40, sans présents.");
-  assert.equal(waitLeft(120, 1), "Le traitement démarre seul dans 2 min, avec 1 présent.");
-  assert.equal(waitLeft(9, 3), "Le traitement démarre seul dans 9 s, avec 3 présents.");
-  assert.equal(waitLeft(0, 3), "Le traitement démarre.");
+  assert.equal(waitLeft(100), "Démarre seul dans 1:40");
+  assert.equal(waitLeft(9), "Démarre seul dans 0:09");
+  assert.equal(waitLeft(0), "Le traitement démarre.");
 });
 
 test("the people present are a number first, some of them named if wanted", async () => {
@@ -280,4 +288,20 @@ test("the processing stays until its new version is read; not when there is none
   assert.equal(finishingOver("attribute-b", "attribute-b", null), true);
   assert.equal(finishingOver(null, null, null), true);
   assert.equal(finishingOver("attribute-b", null, "illisible"), true);
+});
+
+test("one figure for a processing: its slower side, whole while they are joined, never back", () => {
+  const at = (text: StageView[], voices: StageView, before: { text: number; voices: number } | null = null) =>
+    processingLine([...text, voices, stage("attribute", "pending")], before);
+  const text = [stage("transcribe", "succeeded"), stage("align", "succeeded")];
+  assert.equal(at(text, stage("diarize", "running", [42, 100])).share, 0.42);
+  assert.equal(at(text, stage("diarize", "running", [1, 100]), { text: 1, voices: 0.42 }).share, 0.42);
+  assert.equal(at(text, stage("diarize", "pending")).share, 0);
+  assert.equal(at(text, stage("diarize", "succeeded")).share, 1);
+});
+
+test("a counter turns only the digits that changed, a digit fewer included", () => {
+  assert.deepEqual(rollDigits(11, 12), [{ now: "1", was: "1" }, { now: "1", was: "2" }]);
+  assert.deepEqual(rollDigits(9, 10), [{ now: "", was: "1" }, { now: "9", was: "0" }]);
+  assert.deepEqual(rollDigits(7, 7), [{ now: "7", was: "7" }]);
 });

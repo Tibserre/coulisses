@@ -30,6 +30,7 @@ test("the published app's state is read, never guessed", () => {
     automatic: true,
     lastCheck: "2026-10-13T08:00:00Z",
     ready: false,
+    version: null,
   });
   assert.equal(appUpdates(app({ automatic: true, lastCheck: null, ready: true }))?.state.ready, true);
   // Anything else than a plain yes is a no: the checks stay off.
@@ -37,7 +38,18 @@ test("the published app's state is read, never guessed", () => {
     automatic: false,
     lastCheck: null,
     ready: false,
+    version: null,
   });
+  assert.equal(appUpdates(app({ automatic: true, lastCheck: null, version: "0.46.0" }))?.state.version, "0.46.0");
+});
+
+test("the card shows once per version, never when none waits", async () => {
+  const { cardDue } = await import("./appBridge.ts");
+  assert.equal(cardDue(true, "0.46.0", null), true);
+  assert.equal(cardDue(true, "0.46.0", "0.46.0"), false);
+  assert.equal(cardDue(true, "0.47.0", "0.46.0"), true);
+  assert.equal(cardDue(false, "0.46.0", null), false);
+  assert.equal(cardDue(true, null, "?"), false);
 });
 
 test("the page asks the app; it decides nothing itself", () => {

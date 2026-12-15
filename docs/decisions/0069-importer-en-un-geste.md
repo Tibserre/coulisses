@@ -19,6 +19,9 @@ Depuis l'ADR 0056, enregistrer se fait en un geste. Importer passait encore par 
 - Le micro principal ne se choisit plus dans Coulisses : c'est le micro par défaut de macOS au départ. Le choisir sur l'écran d'enregistrement serait une suite à décider.
 - La spec (§7.2, §7.11) est mise à jour.
 
+## Précisé le 2026-12-15 : « Qui était là ? » prend toute la page
+À l'essai, l'utilisateur : « pas trop dans le même style que le reste de l'écran et que l'enregistrement en cours ». La boîte grise et les cases à cocher laissent la place aux pièces de l'enregistrement : le nombre en grand, les places, la fiche « Qui était là ? » pour nommer (elle remplace « Nommer les présents »), les choix discrets de langue et de moteur, puis « Lancer ». Le temps restant et les étapes ne se montrent qu'une fois le traitement lancé. Les présents refusés par le service arrêtent le lancement, et c'est dit. Les règles ne changent pas.
+
 ## Alternatives écartées
 - Garder la fenêtre et y mener les nouveaux chemins (fait d'abord, puis écarté à l'essai) : un geste de plus, et une fenêtre qui ne ressemble pas au reste.
 - Une petite fenêtre « espace, projet, présents » avant l'envoi : un geste de plus, presque la fenêtre retirée.

@@ -13,6 +13,7 @@ import {
   type ModelsView,
 } from "../api.ts";
 import { useDevMode } from "../devMode.ts";
+import { useEngines } from "./Engines.tsx";
 import { useLanguages } from "./Languages.tsx";
 import { languageSize } from "../languages.ts";
 import { MissingDialog, MissingPanel } from "./Missing.tsx";
@@ -29,6 +30,7 @@ import {
   coveredByEverything,
   everythingMissing,
   lastModelsView,
+  onStepsChanged,
   stepsChanged,
 } from "../steps.ts";
 import {
@@ -85,6 +87,11 @@ export function ModelsSection({
   const [missingPieces, setMissingPieces] = useState<Piece[]>([]);
   const [working, setWorking] = useState(false);
   const running = useRef(new Set<string>());
+  // An engine to update that no longer processes (ADR 0100): its card above says it and opens
+  // the update, which brings what lacks here. Unread: said by that section.
+  const { engines } = useEngines(useCallback(() => undefined, []));
+  const toUpdate =
+    !dev && (engines ?? []).some((e) => e.default && e.state === "update" && !e.ready);
 
   const load = useCallback(async () => {
     try {
@@ -101,6 +108,12 @@ export function ModelsSection({
   }, []);
   useEffect(() => {
     void load();
+    // Read elsewhere (an engine installed or removed above): the same reading here.
+    return onStepsChanged((next) => {
+      setUnreadable(null);
+      setView(next);
+      setActions(next.actions);
+    });
   }, [load]);
 
   // While something downloads: its progress, twice a second; the whole view again once it
@@ -163,7 +176,8 @@ export function ModelsSection({
   const everything = view ? everythingMissing(view, actions) : null;
   const covered = (row: ModelRow) =>
     !dev &&
-    coveredByEverything(everything, row, !!quiet?.old.get(row.purpose)?.length);
+    ((toUpdate && row.required && row.state.kind === "missing") ||
+      coveredByEverything(everything, row, !!quiet?.old.get(row.purpose)?.length));
   const shownRows = (quiet ? quiet.apart : rows).filter((r) => !covered(r));
   const environments = quiet
     ? quiet.apartEnvironments
@@ -297,7 +311,15 @@ export function ModelsSection({
   const parts =
     view && quiet
       ? diskParts(
-          quiet.steps,
+          // To update: the old model of a step is all it has on this Mac, and is counted.
+          toUpdate
+            ? [
+                ...quiet.steps,
+                ...[...quiet.old]
+                  .filter(([purpose]) => !quiet.steps.some((s) => s.purpose === purpose))
+                  .map(([purpose, old]) => ({ purpose, size: sizeOf(old) })),
+              ]
+            : quiet.steps,
           (languages ?? [])
             .filter((l) => l.installed)
             .map((l) => ({
@@ -320,7 +342,7 @@ export function ModelsSection({
   // Outside developer mode, what the processing lacks shows right here as tiles, then their
   // progress; the pieces stay the same while they download (one done keeps its tile).
   const [followed, setFollowed] = useState<Piece[] | null>(null);
-  const lackingPieces = view && !dev ? basePieces(view) : [];
+  const lackingPieces = view && !dev && !toUpdate ? basePieces(view) : [];
   const chainRunning =
     view !== null &&
     progressLines(followed ?? lackingPieces, [], LABELS).some((line) =>
@@ -389,7 +411,7 @@ export function ModelsSection({
                 onStarted={() => void load()}
                 actions={actions}
               />
-          ) : !dev && runningNow.length > 0 && !everything ? (
+          ) : !dev && runningNow.length > 0 && (toUpdate || !everything) ? (
             <div className="cl-ask cl-ask--row">
               <div className="cl-models__what">
                 <Text weight="medium">Téléchargement en cours</Text>
@@ -397,7 +419,10 @@ export function ModelsSection({
                   {runningKnown > 0
                     ? `${Math.min(100, Math.round((runningDone / runningKnown) * 100))} % · `
                     : ""}
-                  les séances seront traitées une fois fini.
+                  {/* The other engine, or a language: the sessions do not wait for it. */}
+                  {view.readiness.ready
+                    ? "vos séances sont traitées pendant ce temps."
+                    : "les séances seront traitées une fois fini."}
                 </Text>
               </div>
               <div className="cl-disk__acts">
@@ -409,7 +434,7 @@ export function ModelsSection({
                 />
               </div>
             </div>
-          ) : everything ? (
+          ) : everything && !toUpdate ? (
             <div className="cl-ask cl-ask--row">
               <div className="cl-models__what">
                 <Text weight="medium">
@@ -431,7 +456,7 @@ export function ModelsSection({
                 onClick={() => setShowMissing(true)}
               />
             </div>
-          ) : lacking && view && allLackingRunning(view, actions) ? (
+          ) : lacking && !toUpdate && allLackingRunning(view, actions) ? (
             <div className="cl-ask cl-ask--row">
               <Text color="secondary">
                 Le téléchargement est en cours : les séances seront traitées
@@ -448,7 +473,7 @@ export function ModelsSection({
               title="Il manque de quoi traiter"
               description={lacking}
             />
-          ) : lacking ? (
+          ) : lacking && !toUpdate ? (
             // No alert here (the user's choice): one line in the page, the rows below say
             // what is wrong and what to do.
             <Text color="secondary">{lacking}</Text>
@@ -461,7 +486,9 @@ export function ModelsSection({
           ) : (
             <div className="cl-disk__total">
               <span className="cl-disk__big">{gigabytes(partsTotal)}</span>
-              <Text color="secondary">prêt à traiter vos séances</Text>
+              <Text color="secondary">
+                {toUpdate ? "installés, à mettre à jour" : "prêt à traiter vos séances"}
+              </Text>
             </div>
           )}
           {!dev && parts.length > 0 && (
@@ -560,7 +587,7 @@ export function ModelsSection({
               );
               // Covered by « Voir ce qui manque », with nothing of its own to say, or
               // shown by the tiles above.
-              if (!dev && ((everything?.install.includes(name) && !action) || inPanel.has(name)))
+              if (!dev && (toUpdate || (everything?.install.includes(name) && !action) || inPanel.has(name)))
                 return null;
               return (
                 <li key={`manque-${name}`} className="cl-models__row">

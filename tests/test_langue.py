@@ -40,8 +40,10 @@ def removed() -> Removed:
 
 
 @pytest.fixture
-def client(data: DataDir, removed: Removed) -> TestClient:
-    store = engine_models.EngineModels("essai", discard=removed)
+def client(data: DataDir, removed: Removed, fake_languages: FakeLanguages) -> TestClient:
+    store = engine_models.EngineModels(
+        "essai", discard=removed, read_readiness=fake_languages.readiness
+    )
     return local_client(
         create_app(
             data, FAKE_CHAIN, profile="essai", processor=None, web_dir=None, engine_store=store
@@ -221,6 +223,7 @@ def test_a_processing_waits_for_its_languages_model_then_goes(
         "missing_environments": [],
         "altered_models": [],
         "download_bytes": 1_260_000_000,
+        "engine_update": False,
     }
     assert client.get(f"/api/seances/{english}").json()["stages"]  # still readable
     # The other sessions do not wait behind it.
@@ -277,6 +280,7 @@ def test_a_language_the_engine_no_longer_handles_waits_for_another(
         "missing_environments": [],
         "altered_models": [],
         "download_bytes": 0,
+        "engine_update": False,
     }
 
 
@@ -593,6 +597,7 @@ def test_a_processing_waits_for_every_model_and_environment_of_the_chain(
         ],
         "altered_models": [],
         "download_bytes": 1_260_000_000 + 2 * 500_000_000,
+        "engine_update": False,
     }
 
     # Only the language's model downloaded: it still waits, for the others.

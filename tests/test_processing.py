@@ -316,6 +316,28 @@ def test_a_refused_closing_is_reported_and_the_job_stays_put(
     assert "refuse" in row["error_summary"]
 
 
+def test_a_damaged_provenance_does_not_prevent_the_start(data: DataDir, recording: Path) -> None:
+    session_id = import_(data, recording)
+    job = claim(data)
+    folder = data.run_dir(session_id, "transcribe-0000abcd")
+    folder.mkdir(parents=True)
+    (folder / "provenance.json").write_bytes(b'{"status": ')  # the Mac went off meanwhile
+    conn = connect(data)
+    with conn:
+        conn.execute(
+            "INSERT INTO run (id, session_id, job_id, stage, status, producer, created_at)"
+            " VALUES ('transcribe-0000abcd', ?, ?, 'transcribe', 'running', 'engine', 'x')",
+            (session_id, job.id),
+        )
+    conn.close()
+
+    assert Processor(data, FAKE_CHAIN).recover() == []
+    damaged = next(r for r in runs(data, session_id) if r["id"] == "transcribe-0000abcd")
+    assert damaged["status"] == "failed" and "abîmé" in damaged["error_summary"]
+    assert (folder / "provenance.json").read_bytes() == b'{"status": '  # never written in
+    assert Processor(data, FAKE_CHAIN).run_job(claim(data)).error is None  # made again
+
+
 def test_the_processing_loop_outlives_an_error_and_shows_it(
     data: DataDir, recording: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
