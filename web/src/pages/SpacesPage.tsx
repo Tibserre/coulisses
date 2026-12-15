@@ -22,6 +22,7 @@ import {
   type SpaceTemplate,
   type TermsAdded,
   type TermsPreview,
+  type TermToComplete,
 } from "../api.ts";
 import { Check, ChevronDown, ChevronLeft, ChevronRight, Folder, Info, Plus, Search, TriangleAlert, Upload } from "lucide-react";
 import { LanguageDownloadDialog, LanguagePick, useLanguages } from "../components/Languages.tsx";
@@ -911,7 +912,22 @@ function TermsField({
   );
 }
 
-/** « 3 termes ajoutés » and « Annuler », which takes them all back at once. */
+/** Terms already there, each with the wrong spellings the list brings it. */
+function ToComplete({ terms }: { terms: TermToComplete[] }) {
+  return terms.map((t) => (
+    <li key={t.id} className="cl-complete">
+      <b>{t.term}</b>
+      <span className="cl-hidden">, déjà là, gagne </span>
+      {t.variants.map((v) => (
+        <s key={v} className="cl-chip" data-wrong>
+          {v}
+        </s>
+      ))}
+    </li>
+  ));
+}
+
+/** « 3 termes ajoutés, 1 complété » and « Annuler », which takes them all back at once. */
 function AddedLine({
   space,
   added,
@@ -926,20 +942,24 @@ function AddedLine({
   onGone: () => void;
 }) {
   const n = added.entries.length;
+  const completed = added.completed.length;
+  const said = [
+    n > 0 && plural(n, "terme ajouté", "termes ajoutés"),
+    completed > 0 && (n ? plural(completed, "complété", "complétés") : plural(completed, "terme complété", "termes complétés")),
+    n + completed === 0 && "Rien de nouveau",
+    added.already.length > 0 && plural(added.already.length, "déjà là", "déjà là"),
+  ];
   return (
     <div className="cl-terms__added" role="status">
-      <span>
-        {n ? plural(n, "terme ajouté", "termes ajoutés") : "Rien de nouveau"}
-        {added.already.length > 0 && `, ${plural(added.already.length, "déjà là", "déjà là")}`}
-      </span>
-      {n > 0 && (
+      <span>{said.filter(Boolean).join(", ")}</span>
+      {n + completed > 0 && (
         <Button
           size="sm"
           variant="ghost"
           label="Annuler"
           clickAction={async () => {
             try {
-              await api.undoTerms(space.id, added.entries);
+              await api.undoTerms(space.id, added);
               await reload();
               onGone();
               onError(null);
@@ -1052,6 +1072,12 @@ function TermCard({ entry, attempt }: { entry: GlossaryEntry; attempt: Attempt }
   );
 }
 
+function importLabel({ to_add, to_complete }: TermsPreview): string {
+  if (to_add.length && to_complete.length) return "Ajouter et compléter";
+  const [verb, n] = to_complete.length ? ["Compléter", to_complete.length] : ["Ajouter", to_add.length];
+  return n === 1 ? `${verb} le terme` : `${verb} les ${n} termes`;
+}
+
 /** « Importer une liste »: an Excel (.xlsx, its first sheet) or CSV file dropped or chosen, what it would add shown before adding
  *  (the lines it cannot read with their number, what is missing and what they hold). */
 function ImportTile({ space, reload, onError }: { space: Space; reload: () => Promise<void>; onError: (m: string | null) => void }) {
@@ -1130,7 +1156,10 @@ function ImportTile({ space, reload, onError }: { space: Space; reload: () => Pr
         {seen && (
           <div className="cl-dialog-body cl-import">
             <p className="cl-import__sum">
-              {plural(seen.to_add.length, "terme à ajouter", "termes à ajouter")}
+              {seen.to_add.length > 0 || seen.to_complete.length === 0
+                ? plural(seen.to_add.length, "terme à ajouter", "termes à ajouter")
+                : plural(seen.to_complete.length, "terme à compléter", "termes à compléter")}
+              {seen.to_add.length > 0 && seen.to_complete.length > 0 && `, ${seen.to_complete.length} à compléter`}
               {seen.already.length > 0 && `, ${plural(seen.already.length, "déjà là", "déjà là")}`}
               {seen.unreadable.length > 0 && `, ${plural(seen.unreadable.length, "ligne illisible", "lignes illisibles")}`}
             </p>
@@ -1141,6 +1170,11 @@ function ImportTile({ space, reload, onError }: { space: Space; reload: () => Pr
                     {l.term}
                   </li>
                 ))}
+              </ul>
+            )}
+            {seen.to_complete.length > 0 && (
+              <ul className="cl-import__complete" aria-label="À compléter">
+                <ToComplete terms={seen.to_complete} />
               </ul>
             )}
             {seen.unreadable.length > 0 && (
@@ -1167,8 +1201,8 @@ function ImportTile({ space, reload, onError }: { space: Space; reload: () => Pr
               <Button variant="ghost" label="Annuler" onClick={close} />
               <Button
                 variant="primary"
-                label={seen.to_add.length === 1 ? "Ajouter le terme" : `Ajouter les ${seen.to_add.length} termes`}
-                isDisabled={seen.to_add.length === 0 || busy}
+                label={importLabel(seen)}
+                isDisabled={seen.to_add.length + seen.to_complete.length === 0 || busy}
                 clickAction={async () => {
                   if (!file) return;
                   setBusy(true);

@@ -25,7 +25,6 @@ import {
 import { SearchBox } from "./components/SearchBox.tsx";
 import { Sidebar } from "./components/Sidebar.tsx";
 import { engineName, enginesToUpdate, useEngineCard, waitsForUpdate } from "./engines.ts";
-import { stepsChanged } from "./steps.ts";
 import { appUpdates, useUpdateCard, useUpdateReady } from "./appBridge.ts";
 import {
   IMPORT_ACCEPT,
@@ -150,7 +149,7 @@ function Shell({ route }: { route: Route }) {
   // over a recording nor a processing.
   const engineUpdate = updates.notices.find((n) => n.kind === "engine");
   const enginesDue = enginesToUpdate(updates.engines);
-  const waitingUpdate = (sessions ?? []).filter((s) => waitsForUpdate(updates.engines, s)).length;
+  const waitingUpdate = (sessions ?? []).filter((s) => waitsForUpdate(s)).length;
   const engineOffered =
     engineUpdate !== undefined &&
     info !== null &&
@@ -160,15 +159,8 @@ function Shell({ route }: { route: Route }) {
   const engineCard = useEngineCard(sessions && updates.engines.length ? waitingUpdate : null);
   const openEngineUpdate = () => {
     if (engineUpdate) return updates.openOn(engineUpdate.id);
-    // The models not read at launch: read now, the window opens on them.
-    setSideError(null);
-    void api.engineModels().then(
-      (next) => {
-        stepsChanged(next);
-        updates.setOpen(true);
-      },
-      (e: Error) => setSideError(`La mise à jour du moteur n'a pas pu être lue : ${e.message}`),
-    );
+    // No update to offer any more (an old piece gone, the rest not there): the engine's card.
+    window.location.hash = "#/reglages?onglet=transcription";
   };
   // Under way, followed in its window: nothing to push.
   const engineUnderWay =

@@ -86,6 +86,8 @@ export interface ProcessingWait {
   missing_environments: { name: string; label: string | null }[];
   /** Damaged models: to remove in Réglages before downloading them again (ADR 0080). */
   altered_models: string[];
+  /** It waits for its engine's update (ADR 0100), not for a language. */
+  engine_update: boolean;
 }
 
 /** GET /api/langues: a language the chain transcribes (contrat-langue.md). */
@@ -130,16 +132,23 @@ export interface UnreadableLine {
   content: string;
 }
 
+/** A term already there that gains wrong spellings from a list: `variants`, the new ones. */
+export interface TermToComplete extends TermLine {
+  id: number;
+}
+
 /** What a list would add, before adding it. */
 export interface TermsPreview {
   to_add: TermLine[];
+  to_complete: TermToComplete[];
   already: TermLine[];
   unreadable: UnreadableLine[];
 }
 
-/** What a list added: `entries` are given back as they are to undo the adding. */
+/** What a list added: `entries` and `completed` are given back as they are to undo it. */
 export interface TermsAdded {
   entries: GlossaryEntry[];
+  completed: { entry: GlossaryEntry; added: string[] }[];
   already: TermLine[];
   unreadable: UnreadableLine[];
 }
@@ -1484,8 +1493,11 @@ export const api = {
   importTerms: (spaceId: number, file: File) =>
     send<TermsAdded>("POST", `/api/espaces/${spaceId}/glossaire/import`, fileForm(file)),
   /** Takes back what an adding added; refused (409) if one of them changed since. */
-  undoTerms: (spaceId: number, entries: GlossaryEntry[]) =>
-    send<void>("POST", `/api/espaces/${spaceId}/glossaire/annuler-ajout`, { entrees: entries }),
+  undoTerms: (spaceId: number, added: TermsAdded) =>
+    send<void>("POST", `/api/espaces/${spaceId}/glossaire/annuler-ajout`, {
+      entrees: added.entries,
+      completes: added.completed,
+    }),
   glossary: (spaceId: number) =>
     getJson<GlossaryEntry[]>(`/api/espaces/${spaceId}/glossaire`),
   addEntry: (

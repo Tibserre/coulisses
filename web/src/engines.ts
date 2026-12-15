@@ -60,23 +60,12 @@ export function engineName(some: Engine[], engines: Engine[]): string {
   return some.length === 1 && engines.length > 1 ? `moteur ${lower(some[0].label)}` : "moteur";
 }
 
-/** Whether this session waits for its engine's update: its engine no longer processes, and
- *  it is in its two minutes after an import, or waits for a piece the update brings. Not one
- *  that only lacks its language. */
+/** Whether this session waits for its engine's update, as the service says it (ADR 0100):
+ *  not one that only lacks its language. */
 export function waitsForUpdate(
-  engines: Engine[],
-  session: Pick<Session, "profile" | "job_state" | "processing_starts_at" | "processing_waits_for">,
+  session: Pick<Session, "job_state" | "processing_waits_for">,
 ): boolean {
-  const engine = engineOf(engines, session);
-  if (engine?.state !== "update" || engine.ready || session.job_state !== "queued") return false;
-  const wait = session.processing_waits_for;
-  if (!wait) return session.processing_starts_at !== null;
-  const lacking = [
-    ...wait.missing_models,
-    ...wait.altered_models,
-    ...wait.missing_environments.map((e) => e.name),
-  ];
-  return engine.missing.some((p) => lacking.includes(p.model ?? p.environment ?? ""));
+  return session.job_state === "queued" && !!session.processing_waits_for?.engine_update;
 }
 
 /** When the card was put aside, and how many sessions waited then. */

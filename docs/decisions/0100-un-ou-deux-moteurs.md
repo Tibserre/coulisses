@@ -85,6 +85,7 @@ Planches validées par l'utilisateur le 2026-12-15 (page « 9 · Les moteurs » 
 - la pastille tout le temps, la carte une fois par jour et dès qu'une séance de plus attend, la fenêtre à chaque lancement ;
 - une seule mise à jour pour les deux moteurs, puisqu'ils partagent des pièces : sa taille compte chaque pièce une fois ;
 - un nouveau modèle se télécharge avant que l'ancien parte ; un modèle abîmé ou d'une ancienne révision part d'abord, et la fenêtre dit ce que cela risque avant le clic ;
+- l'ancienne pièce partie sans que la nouvelle soit là (téléchargement arrêté ou refusé), le moteur ne se dit plus « à mettre à jour » mais « à installer » : seule sa carte de Réglages › Transcription le propose, et la page d'une séance qui attend y mène. Ce qui manque au seul moteur par défaut s'annonce aussi dans « Ce qui manque » ;
 - ce qu'écarte la carte (le jour, le nombre de séances) est retenu par l'interface, pas dans `app_setting` : le perdre ne fait que la remontrer.
 
 ## Conséquences

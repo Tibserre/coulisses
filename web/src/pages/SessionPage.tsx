@@ -1890,7 +1890,7 @@ function ProcessingPanel({
       : undefined;
   // Its engine no longer processes until it is updated: the page is that, and who was there
   // is asked after.
-  const updating = running && waitsForUpdate(engines ?? [], session);
+  const updating = running && waitsForUpdate(session);
   const turning =
     running && !session.processing_waits_for && !session.processing_starts_at;
   const attributed = detail.stages.some(

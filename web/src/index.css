@@ -3582,6 +3582,25 @@ body:has(.cl-voices-offer) .cl-update-card {
   color: var(--color-text-secondary);
 }
 
+/* A term already there and the wrong spellings a list brings it. */
+.cl-complete {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.cl-import__complete {
+  max-height: 180px;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
 .cl-chip[data-wrong] {
   height: 24px;
   padding: 0 9px;

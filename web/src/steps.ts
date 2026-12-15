@@ -385,8 +385,10 @@ export function engineStep(
   if (states.includes("running")) return "running";
   if (states.some((s) => s === "failed" || s === "cancelled")) return "stopped";
   if (update.remove.some((key) => clearing.includes(key))) return "settling";
-  if (!notices.some((n) => n.kind === "engine")) return "done";
-  return states.every((s) => s === "done") ? "settling" : "again";
+  const all = states.every((s) => s === "done");
+  // No longer said: the engine is read once an old piece is gone, done or not.
+  if (!notices.some((n) => n.kind === "engine")) return all ? "done" : "again";
+  return all ? "settling" : "again";
 }
 
 /** Every update the engine's state asks about, in order: the engine to update, replaced
@@ -411,7 +413,13 @@ export function updateNotices(view: ModelsView, engines: Engine[] = []): UpdateN
       [...lacking].filter((key) => !covered.has(key)),
       brought,
     ),
-    cleanup(view),
+    // Never while the engine lacks a tool: the old folder may be what it still replaces.
+    engine?.install.length ||
+    [view.readiness.missing, ...engines.map((e) => e.missing)].some((m) =>
+      m.some((p) => p.code === "environment_missing"),
+    )
+      ? null
+      : cleanup(view),
   ].filter((n): n is UpdateNotice => n !== null);
 }
 

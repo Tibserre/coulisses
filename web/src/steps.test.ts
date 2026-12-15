@@ -485,4 +485,14 @@ test("the engine's update: back to the choices when something was refused, done 
   assert.equal(engineStep(update, [], [asr("done"), torch], ["asr-ancien"]), "settling");
   // The page reloaded meanwhile: the update is over, its old model asked about apart.
   assert.equal(engineStep(update, [], [asr("done"), torch], []), "done");
+  // An old piece gone, the rest refused or never asked: not « fait ».
+  assert.equal(engineStep(update, [], [asr("done")], []), "again");
+});
+
+test("no old tool offered to free while the engine still lacks one", () => {
+  const tools = lacking({ code: "environment_missing", environment: "diarizen", model: null });
+  const kinds = (engines: Engine[]) => updateNotices(afterUpdate, engines).map((n) => n.kind);
+  assert.ok(!kinds([engine("Précis", { missing: [tools] })]).includes("cleanup"));
+  // Left by an older engine, once nothing lacks: offered.
+  assert.ok(kinds([]).includes("cleanup"));
 });

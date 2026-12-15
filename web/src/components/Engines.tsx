@@ -343,7 +343,7 @@ export function EnginesSection({
                         disabled={working}
                         onClick={() => install(e)}
                       >
-                        {state.kind === "failed" ? "Réessayer" : damaged ? "Réparer" : "Installer"}
+                        {damaged ? "Réparer" : state.kind === "failed" ? "Réessayer" : "Installer"}
                       </button>
                     ) : (
                       e.removable &&
@@ -363,7 +363,7 @@ export function EnginesSection({
                     )}
                   </div>
                 )}
-                {damaged && state.kind === "waiting" && (
+                {damaged && state.kind !== "running" && (
                   <Text type="supporting" color="primary">
                     Un élément est abîmé : il est supprimé, puis téléchargé de nouveau.
                   </Text>

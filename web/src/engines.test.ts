@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { Engine, MissingPiece, ModelsView } from "./api.ts";
+import type { Engine, MissingPiece, ProcessingWait, ModelsView } from "./api.ts";
 import { engineCardDue, engineChoice, engineName, engineOf, hourTime, included, installedEngines, viewFor, waitsForUpdate, weaker } from "./engines.ts";
 
 const engine = (profile: string, more: Partial<Engine> = {}): Engine => ({
@@ -63,28 +63,12 @@ test("the models' view takes what the chosen engine lacks", () => {
   assert.equal(viewFor(view, []).readiness.ready, true);
 });
 
-test("a session waits for its engine's update, not for its language alone", () => {
-  const lacking = [{ code: "model_missing", model: "new", environment: null }] as MissingPiece[];
-  const stuck = engine("a", { default: true, state: "update", ready: false, missing: lacking });
-  const wait = (model: string) => ({
-    reason: "model_missing" as const,
-    language: "fr",
-    label: null,
-    missing_models: [model],
-    download_bytes: 0,
-    missing_environments: [],
-    altered_models: [],
-  });
-  const session = { profile: null, job_state: "queued" as const, processing_starts_at: null, processing_waits_for: wait("new") };
-  assert.equal(waitsForUpdate([stuck, b], session), true);
-  assert.equal(waitsForUpdate([stuck, b], { ...session, processing_waits_for: wait("english") }), false);
-  assert.equal(waitsForUpdate([stuck, b], { ...session, profile: "b" }), false);
-  // It still processes: nothing waits.
-  assert.equal(waitsForUpdate([{ ...stuck, ready: true }, b], session), false);
-  // In the two minutes after an import, before it waits for anything.
-  const imported = { ...session, processing_waits_for: null };
-  assert.equal(waitsForUpdate([stuck, b], { ...imported, processing_starts_at: "2026-12-15T10:00:00Z" }), true);
-  assert.equal(waitsForUpdate([stuck, b], imported), false);
+test("a session waits for its engine's update only while queued, when the service says so", () => {
+  const wait = (engine_update: boolean) => ({ engine_update }) as ProcessingWait;
+  assert.equal(waitsForUpdate({ job_state: "queued", processing_waits_for: wait(true) }), true);
+  assert.equal(waitsForUpdate({ job_state: "queued", processing_waits_for: wait(false) }), false);
+  assert.equal(waitsForUpdate({ job_state: "queued", processing_waits_for: null }), false);
+  assert.equal(waitsForUpdate({ job_state: "failed", processing_waits_for: wait(true) }), false);
 });
 
 test("the card comes back the next day, or when one more session waits", () => {

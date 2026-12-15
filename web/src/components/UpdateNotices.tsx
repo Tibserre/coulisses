@@ -109,11 +109,11 @@ export function useUpdateNotices(recordingPage: boolean) {
       setDismissed(kept);
       const left = pendingNotices(updateNotices(models, known), kept);
       // The engine's comes first: never over a processing, nor once its download runs.
+      // Nor over a download (a renewal under way, said by the engine as missing).
       const busyNow =
-        left[0]?.kind === "engine" &&
-        (sessions === null ||
-          sessions.some((s) => s.job_state === "running") ||
-          models.actions.some((a) => a.state === "running"));
+        models.actions.some((a) => a.state === "running") ||
+        (left[0]?.kind === "engine" &&
+          (sessions === null || sessions.some((s) => s.job_state === "running")));
       if (left.length && recording === null && !busyNow && !onRecordingPage.current)
         setOpen(true);
       setLaunched(true);
@@ -381,6 +381,11 @@ export function UpdateNoticesDialog({
     setPassed((ids) => ids.filter((id) => id !== working.id));
     setWorking(null);
   }, [step, working]);
+  // Closed while nothing runs: opened again on the choices, never on a frozen « en cours ».
+  useEffect(() => {
+    if (!isOpen && working && !actions.some((a) => a.state === "running" && concerns(working, a)))
+      setWorking(null);
+  }, [isOpen, working, actions]);
   // Every update answered: the window has nothing more to say.
   useEffect(() => {
     if (isOpen && shown === null && passed.length) onClose();
@@ -457,17 +462,13 @@ export function UpdateNoticesDialog({
       ? step === "done"
       : working !== null && live === null && running.length === 0;
   const fetched = step === "settling";
-  // Renewed: gone as soon as its download was asked. Replaced: once no longer offered.
+  // Renewed: removed before its download, so gone once that was asked here, even stopped.
+  // Replaced: once the update is done.
   const oldGone =
     shown.kind === "engine" &&
-    (shown.renew.length
-      ? shown.renew.every((key) => actions.some((a) => a.kind === "model" && a.name === key))
-      : true) &&
-    !shown.remove.some(
-      (key) =>
-        clearing.includes(key) ||
-        notices.some((n) => n.kind !== "install" && n.remove.includes(key)),
-    );
+    working !== null &&
+    shown.renew.every((key) => actions.some((a) => a.kind === "model" && a.name === key)) &&
+    (shown.remove.length === 0 || done);
   // The engine's pieces make one tile: their progress as one.
   const whole =
     shown.kind === "engine"
@@ -700,14 +701,26 @@ export function UpdateNoticesDialog({
           <div className="cl-onb__actions cl-onb__actions--end">
             <div className="cl-onb__right">
               {stopped.length > 0 && running.length === 0 && (
-                <Button
-                  label="Revenir aux choix"
-                  variant="ghost"
-                  onClick={() => {
-                    setPassed((ids) => ids.filter((id) => id !== shown.id));
-                    setWorking(null);
-                  }}
-                />
+                // No longer offered once an old piece is gone: the engine's card has the rest.
+                shown.kind === "engine" && !notices.some((n) => n.kind === "engine") ? (
+                  <Button
+                    label="Voir dans les Réglages"
+                    variant="ghost"
+                    onClick={() => {
+                      onClose();
+                      window.location.hash = "#/reglages?onglet=transcription";
+                    }}
+                  />
+                ) : (
+                  <Button
+                    label="Revenir aux choix"
+                    variant="ghost"
+                    onClick={() => {
+                      setPassed((ids) => ids.filter((id) => id !== shown.id));
+                      setWorking(null);
+                    }}
+                  />
+                )
               )}
               <Button
                 label={next ? "Suivant" : "Fermer"}
