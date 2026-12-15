@@ -45,7 +45,11 @@ export function UnderWay({
       <h2 className="cl-live__title">En cours</h2>
       <ul>
         {rows.map(({ session, kind, line }) => {
-          const problem = kind === "recording" ? recording?.error : null;
+          // Any of its tracks: the main microphone, one added, the computer's sound.
+          const problem =
+            kind === "recording" && recording
+              ? [recording, ...recording.extra, recording.system].find((t) => t?.error)?.error
+              : null;
           const said =
             problem ||
             (kind === "recording" && recording?.state === "paused"

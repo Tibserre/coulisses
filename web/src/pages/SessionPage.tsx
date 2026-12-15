@@ -1547,6 +1547,7 @@ export function SessionPage({
                           s.state === "failed" ||
                           s.state === "stalled" ||
                           s.folder_missing ||
+                          s.provenance_unreadable ||
                           s.stale,
                       )) && (
                       <section>
@@ -2126,7 +2127,7 @@ function ProcessingPanel({
           something stopped, to see where. */}
       {(dev ||
         failed ||
-        detail.stages.some((s) => s.state === "stalled" || s.stale)) && (
+        detail.stages.some((s) => s.state === "stalled" || s.stale || s.provenance_unreadable)) && (
         <StageList
           stages={detail.stages}
           onShowProvenance={onShowProvenance}

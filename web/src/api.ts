@@ -680,6 +680,8 @@ export interface StageView {
   error_code: ErrorCode | null;
   error_details: Record<string, unknown> | null;
   folder_missing: boolean;
+  /** Its provenance is damaged: its state is still known, not its duration nor its memory. */
+  provenance_unreadable: boolean;
   /** The run of the version shown, which a rerun under way (or stopped) is making
    *  again: kept and still shown until the new version is complete. */
   stale: boolean;
