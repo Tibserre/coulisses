@@ -10,11 +10,7 @@ la publication lit celle de `main`.
 
 ### Nouveautés
 
-- montre le temps par heure appris sur ce Mac (moteur)
-
-### Corrections
-
-- montre le temps par heure appris sur ce Mac pour chaque moteur (moteurs)
+- Dans Réglages › Transcription, le temps par heure d'audio de chaque moteur est celui de votre Mac, appris sur vos traitements, et il s'ajuste au fil des séances. Tant qu'un moteur n'a pas encore traité de séance assez longue, c'est son estimation qui s'affiche ; une infobulle dit lequel des deux vous voyez.
 
 ## v0.46.0 — 2026-12-15
 
