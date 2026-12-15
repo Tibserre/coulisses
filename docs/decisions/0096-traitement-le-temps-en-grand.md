@@ -25,7 +25,7 @@ Retour de l'utilisateur après essai : l'écran du traitement « est frustrant, 
 
 Les 10 minutes par heure d'audio ne valent que pour le Mac où elles ont été mesurées. Accord de l'utilisateur, relayé par Pilotage : le temps restant mêle la vitesse apprise et l'avancement observé.
 - **Vitesse apprise** : le service la donne dans l'état de la séance (`pace`). Pour chaque étape, c'est la médiane des 5 dernières exécutions réussies sur ce Mac, en minutes de calcul par heure d'audio. Elle se lit dans les provenances, sans rien enregistrer de plus (ADR 0095). Les premiers traitements et les relances sont comptés à part. Un essai raté n'est pas compté. Une exécution ne télécharge jamais de modèle, donc aucune n'en est faussée.
-- **Sans historique** : on garde environ 10 minutes par heure d'audio.
+- **Sans historique** : on garde environ 10 minutes par heure d'audio. Précisé le 2026-12-15 : une étape sans historique de sa sorte (une relance qui n'en a pas encore) prend le temps par heure du moteur de la séance tel que les Réglages le montrent, appris sur ses premiers traitements, ou à défaut celui qu'il annonce (ADR 0100).
 - **Mélange** : l'écran penche vers l'avancement observé de l'étape en cours (temps écoulé depuis son début, part faite) à mesure qu'elle avance. Le temps montré ne remonte toujours pas et ne fait pas de grand saut.
 
 ## Alternatives écartées

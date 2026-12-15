@@ -9,6 +9,13 @@ export function hourTime(engine: Engine): string {
   return `${Math.max(1, Math.round(engine.minutes_per_audio_hour))} min`;
 }
 
+/** Where that time comes from, said on hover. */
+export function hourSource(engine: Engine): string {
+  return engine.minutes_measured
+    ? "Mesuré sur vos traitements, sur ce Mac : peut bouger avec le temps"
+    : "Estimation du moteur, en attendant vos premiers traitements";
+}
+
 /** Nothing of its own: the other engine brings all of it. */
 export function included(engine: Engine, engines: Engine[]): boolean {
   return engines.length > 1 && engine.own_bytes === 0;
