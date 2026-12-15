@@ -18,16 +18,22 @@ from .test_versions import claim, processed
 
 
 def test_learned_from_successful_runs_of_the_same_sort(data: DataDir, recording: Path) -> None:
-    assert processing_times.pace(data, rerun=False) == {}  # no history: the page keeps 10
+    assert (
+        processing_times.pace(data, rerun=False, profile="essai") == {}
+    )  # no history: the page keeps 10
     session_id = processed(data, recording)
-    first = processing_times.pace(data, rerun=False)
+    first = processing_times.pace(data, rerun=False, profile="essai")
     assert set(first) == {"transcribe", "align", "diarize", "attribute"}
     assert all(v > 0 for v in first.values())
-    assert processing_times.pace(data, rerun=True) == {}
+    assert processing_times.pace(data, rerun=True, profile="essai") == {}
 
     versions.request_rerun(data, session_id, "transcribe", attendees=None, profile="essai")
     assert Processor(data, FAKE_CHAIN).run_job(claim(data)).error is None
-    assert set(processing_times.pace(data, rerun=True)) == {"transcribe", "align", "attribute"}
+    assert set(processing_times.pace(data, rerun=True, profile="essai")) == {
+        "transcribe",
+        "align",
+        "attribute",
+    }
 
 
 def test_a_failed_run_teaches_nothing(data: DataDir, recording: Path) -> None:
@@ -38,7 +44,7 @@ def test_a_failed_run_teaches_nothing(data: DataDir, recording: Path) -> None:
             conn.execute("UPDATE run SET status = 'failed' WHERE stage = 'diarize'")
     finally:
         conn.close()
-    assert "diarize" not in processing_times.pace(data, rerun=False)
+    assert "diarize" not in processing_times.pace(data, rerun=False, profile="essai")
 
 
 def test_minutes_of_work_per_hour_of_audio_as_measured(data: DataDir, recording: Path) -> None:
@@ -54,7 +60,7 @@ def test_minutes_of_work_per_hour_of_audio_as_measured(data: DataDir, recording:
     prov = read_provenance(data.run_dir(session_id, run_id))
     assert prov is not None
     expected = round(prov.duration_s / 60 / (audio_s / 3600), 2)
-    assert processing_times.pace(data, rerun=False)["transcribe"] == expected
+    assert processing_times.pace(data, rerun=False, profile="essai")["transcribe"] == expected
 
 
 def test_the_page_gets_the_pace_of_the_sort_of_its_latest_processing(

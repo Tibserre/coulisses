@@ -11,11 +11,12 @@ from pathlib import Path
 
 import numpy as np
 import pytest
-from coulisses.api import VOICE_MODEL_REPO
+from coulisses.api import DEFAULT_PROFILE, VOICE_MODEL_REPO
 
-from coulisses_app import corrections, spaces
+from coulisses_app import corrections, spaces, voices
 from coulisses_app.corrections import AssignSpeaker, MergeSpeakers, RejectVoiceMatch
 from coulisses_app.paths import DataDir
+from coulisses_app.storage.db import connect
 from coulisses_app.voices import choices
 
 from .test_corrections import journal
@@ -98,6 +99,35 @@ def test_a_voice_named_in_one_session_is_proposed_in_the_next(
     third = processed(data, recording)
     give_voices(data, third, {"S1": JULES})
     assert proposals(data, third) == {"S1": None}
+
+
+def test_another_engines_confirmations_serve_only_a_person_without_better(
+    data: DataDir, recording: Path, troupe: tuple[int, int]
+) -> None:
+    """ADR 0100: profiles are learned from the default engine's chain first."""
+    space, marie = troupe
+    jules = spaces.add_person(data, space, kind="member", name="Jules").id
+    first, second = two_sessions(data, recording)
+    third = processed(data, recording)
+    give_voices(data, third, {"S1": JULES})
+    for session_id, person in ((first, marie), (second, marie), (third, jules)):
+        corrections.add(
+            data, session_id, {"kind": "assign_speaker", "speaker": "S1", "person_id": person}
+        )
+    conn = connect(data)
+    try:
+        with conn:
+            conn.execute(
+                "UPDATE job SET params = json_set(params, '$.profile', ?)"
+                " WHERE session_id = ? AND kind = 'chain'",
+                (DEFAULT_PROFILE, first),
+            )
+        found, problems = voices.profiles(data, conn, space)
+    finally:
+        conn.close()
+    assert problems == [] and set(found) == {marie, jules}
+    assert {s.source.split("/")[0] for s in found[marie].sources} == {first}
+    assert {s.source.split("/")[0] for s in found[jules].sources} == {third}
 
 
 def test_nothing_is_proposed_in_a_space_that_does_not_recognise_voices(
