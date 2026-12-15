@@ -58,8 +58,8 @@ class Installing(BaseModel):
     started: list[ModelAction]
     to_replace: list[str]
     """Models here but damaged or of an old revision: the engine downloads one only where
-    there is none, so each is removed first (`DELETE /api/moteur/modeles/{cle}`), by the
-    user. Until then the engine stays to repair or to update."""
+    there is none, so each is replaced apart (`EngineModels.replace`), by the user. Until
+    then the engine stays to repair or to update."""
 
 
 class Removed(BaseModel):
@@ -95,8 +95,14 @@ def check(store: EngineModels, name: str) -> ProductProfile:
 
 def set_default(conn: sqlite3.Connection, store: EngineModels, name: str) -> None:
     product = check(store, name)
+    # Read first: a piece that ends meanwhile is then no longer missing.
+    running = {a.name for a in store.actions() if a.state == "running"}
     found = store.ready(name)
-    if not _here(store, product, found) or not (found.ready or found.update):
+    installed = _here(store, product, found) and (found.ready or found.update)
+    # All of what it lacks on its way counts: at the first launch nothing is ready yet, and
+    # the sessions wait for it, as for anything missing.
+    missing = {p.model or p.environment for p in found.missing}
+    if not installed and not (missing and missing <= running):
         raise ConflictError("Ce moteur n'est pas installé : installez-le d'abord.")
     with conn:
         _set(conn, DEFAULT_KEY, name)
