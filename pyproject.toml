@@ -24,7 +24,7 @@ coulisses-app = "coulisses_app.cli:main"
 coulisses-mcp = "coulisses_app.bridge:main"
 
 [tool.uv.sources]
-coulisses = { git = "https://github.com/Tibserre/coulisses-moteur", subdirectory = "engine", tag = "v1.16.0" }
+coulisses = { git = "https://github.com/Tibserre/coulisses-moteur", subdirectory = "engine", tag = "v1.17.0" }
 
 [build-system]
 requires = ["uv_build>=0.12.18,<0.13.0"]

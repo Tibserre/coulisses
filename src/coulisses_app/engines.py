@@ -21,6 +21,14 @@ DEFAULT_KEY = "moteur"
 SEEN_KEY = "engine_update_seen:"
 
 
+class Strength(BaseModel):
+    """A mark of the engine's (`coulisses.api` does not name its type)."""
+
+    label: str
+    score: int
+    """From 1 to 3."""
+
+
 class Replaced(BaseModel):
     name: str
     """A model's key, or an environment's folder: what the update leaves unused."""
@@ -34,6 +42,8 @@ class EngineView(BaseModel):
     summary: str
     minutes_per_audio_hour: float
     """The engine's order of magnitude, until this Mac has a history (`pace`)."""
+    strengths: list[Strength]
+    """Its marks out of 3 by situation, in the engine's order; empty when it gives none."""
     default: bool
     """The one a session takes when none is chosen for it."""
     state: Literal["installed", "to_install", "update"]
@@ -101,11 +111,11 @@ def check(store: EngineModels, name: str) -> ProductProfile:
 
 
 def set_default(conn: sqlite3.Connection, store: EngineModels, name: str) -> None:
-    product = check(store, name)
+    check(store, name)
     # Read first: a piece that ends meanwhile is then no longer missing.
     running = {a.name for a in store.actions() if a.state == "running"}
     found = store.ready(name)
-    installed = _here(store, product, found) and (found.ready or found.update)
+    installed = found.ready or found.update
     # All of what it lacks on its way counts: at the first launch nothing is ready yet, and
     # the sessions wait for it, as for anything missing.
     missing = {p.model or p.environment for p in found.missing}
@@ -121,16 +131,6 @@ def _own(store: EngineModels, product: ProductProfile) -> tuple[set[str], set[st
     return (
         set(product.models) - {m for p in others for m in p.models},
         set(product.environments) - {e for p in others for e in p.environments},
-    )
-
-
-def _here(store: EngineModels, product: ProductProfile, readiness: Readiness) -> bool:
-    """Whether this engine was installed: none of its own models is missing without taking
-    the place of an older one (the engine's `update` also looks at the shared ones)."""
-    own, _ = _own(store, product)
-    return not any(
-        p.model in own and p.code != ErrorCode.MODEL_ALTERED and p.replaces is None
-        for p in readiness.missing
     )
 
 
@@ -163,7 +163,7 @@ def view(conn: sqlite3.Connection, store: EngineModels, shipped: str) -> list[En
         readiness = store.ready(product.name)
         pieces = {p.model or p.environment or p.message: p for p in readiness.missing}
         own_models, own_environments = _own(store, product)
-        update = readiness.update and _here(store, product, readiness)
+        update = readiness.update
         missing_sizes = {
             name: p.announced_bytes or announced.get(name, 0) for name, p in pieces.items()
         }
@@ -186,6 +186,9 @@ def view(conn: sqlite3.Connection, store: EngineModels, shipped: str) -> list[En
                 label=product.presentation.label,
                 summary=product.presentation.summary,
                 minutes_per_audio_hour=product.presentation.minutes_per_audio_hour,
+                strengths=[
+                    Strength(label=s.label, score=s.score) for s in product.presentation.strengths
+                ],
                 default=product.name == chosen,
                 state="update" if update else "installed" if readiness.ready else "to_install",
                 ready=readiness.ready,

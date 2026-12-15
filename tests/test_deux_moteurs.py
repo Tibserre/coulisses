@@ -50,7 +50,14 @@ PRODUCTS = tuple(
     ProductProfile(
         name=name,
         default=name == "precis",
-        presentation=Presentation(label=label, summary="Une phrase.", minutes_per_audio_hour=m),
+        presentation=Presentation.model_validate(
+            {
+                "label": label,
+                "summary": "Une phrase.",
+                "minutes_per_audio_hour": m,
+                "strengths": [{"label": "En visio", "score": 3}] if name == "rapide" else [],
+            }
+        ),
         models=models,
         environments=environments,
     )
@@ -105,7 +112,12 @@ class Store:
             ready=not missing,
             missing=missing,
             outdated=self.outdated,
-            update=bool(self.outdated) or any(m.replaces for m in missing),
+            # As the engine says it (v1.17.0): never an update for an engine never here.
+            update=(bool(self.outdated) or any(m.replaces for m in missing))
+            and not any(
+                m.replaces is None and m.code != ErrorCode.MODEL_ALTERED and m.model
+                for m in missing
+            ),
         )
 
     def inventory(self, root: Path | None = None) -> Inventory:
@@ -705,3 +717,9 @@ def test_a_download_ending_while_the_wait_is_written_leaves_nothing_stuck(
     Processor(data, FAKE_CHAIN, waits_for=lambda *_: answers.pop(0)).foresee_updates()
     view = session(client, session_id)
     assert view["processing_waits_for"] is None and left(view) > 100
+
+
+def test_each_engine_gives_its_marks_as_the_engine_does(client: TestClient) -> None:
+    found = engines(client)
+    assert found["rapide"]["strengths"] == [{"label": "En visio", "score": 3}]
+    assert found["precis"]["strengths"] == []  # none given: nothing made up
