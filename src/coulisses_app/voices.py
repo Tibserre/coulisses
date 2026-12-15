@@ -19,6 +19,7 @@ from datetime import datetime
 from pathlib import Path
 
 from coulisses.api import (
+    DEFAULT_PROFILE,
     RunNotSucceededError,
     SpeakerVoice,
     VoiceProfile,
@@ -119,11 +120,15 @@ def profiles(
 ) -> tuple[dict[int, VoiceProfile], list[str]]:
     """Each person's voice profile, from the confirmations of the version shown of every
     session of the space; and the sessions whose voices could not be read (P8): one of
-    them never stops the others, nor the review."""
-    found: dict[int, VoiceProfile] = {}
+    them never stops the others, nor the review. The engine's default chain separates voices
+    best: another engine's confirmations serve only a person it has none of (ADR 0100)."""
+    best: dict[int, VoiceProfile] = {}
+    others: dict[int, VoiceProfile] = {}
     problems: list[str] = []
     rows = conn.execute(
-        "SELECT a.session_id, a.run_id FROM active_run a JOIN session s ON s.id = a.session_id"
+        "SELECT a.session_id, a.run_id, json_extract(j.params, '$.profile') AS profile"
+        " FROM active_run a JOIN session s ON s.id = a.session_id"
+        " JOIN run r ON r.id = a.run_id LEFT JOIN job j ON j.id = r.job_id"
         " WHERE s.space_id = ? AND a.stage = 'attribute' ORDER BY s.recorded_at, s.id",
         (space_id,),
     ).fetchall()
@@ -137,6 +142,7 @@ def profiles(
             if diarize_run is None:
                 continue
             voices = _embeddings(data.run_dir(session_id, diarize_run))
+            found = best if row["profile"] == DEFAULT_PROFILE else others
             added = dict(found)
             for label in sorted(confirmed):
                 voice = voices.get(label)
@@ -149,8 +155,8 @@ def profiles(
         except (OSError, ValueError, RunNotSucceededError) as exc:
             problems.append(_unreadable(conn, session_id, attribute_run, exc))
             continue
-        found = added  # all of a session's voices, or none of them
-    return found, problems
+        found.update(added)  # all of a session's voices, or none of them
+    return {**others, **best}, problems
 
 
 def propose(

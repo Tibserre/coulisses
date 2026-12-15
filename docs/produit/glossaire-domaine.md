@@ -48,9 +48,9 @@ Vocabulaire unique du projet. **Interface, docs et prompts** utilisent le terme 
 | Tâche | `job` | Travail mis en file pour une séance (une chaîne à lancer, une étape à relancer, une génération). Produit une ou plusieurs exécutions. La file survit à un redémarrage. |
 | Rédaction | `writing` | Ce qu'un modèle de langage écrit pour une séance : son titre, ses chapitres, ses résumés. Chacune a son modèle, choisi dans les Réglages (ADR 0039). Pas une tâche (`job`) : une rédaction demandée devient une tâche en file. |
 | Capacité | `capability` | Ce qu'un moteur déclare savoir faire (ex. horodatage mesuré au mot, nombre minimal de locuteurs, glossaire). |
-| Moteur | `engine` | Implémentation interchangeable d'une étape (ex. un modèle de transcription donné). |
+| Moteur | `engine` | Implémentation interchangeable d'une étape (ex. un modèle de transcription donné). Dans l'interface, « moteur » désigne un profil (`profile`), précis ou rapide (ADR 0100). |
 | Référence de modèle | `model_ref` | Dépôt et révision épinglée d'un modèle, choisis par un profil, jamais par un moteur. |
-| Profil | `profile` | Choix d'un moteur + réglages pour chaque étape. Un seul en V1 : `chaine-retenue`, défini par le moteur. |
+| Profil | `profile` | Choix d'un moteur + réglages pour chaque étape. Défini par le moteur, qui en publie deux : précis (par défaut) et rapide (ADR 0100). L'interface l'appelle « moteur ». |
 | Provenance | `provenance` | Moteur, version, modèle, réglages, durée, mémoire max, date d'une exécution. |
 | Temps de traitement | `processing_times` | Ce que chaque exécution du moteur a coûté (durée, mémoire), avec ce qu'elle a fait tourner et la description du Mac, relu dans les provenances ; exporté par l'utilisateur, sans rien d'une séance (ADR 0095). |
 | Geste demandé | `requested_step` | Ce que l'état du moteur demande à l'utilisateur sur ce Mac : télécharger un modèle, installer un environnement, supprimer un modèle remplacé ou un ancien environnement (ADR 0049). |

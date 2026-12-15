@@ -66,8 +66,8 @@ REDONE: dict[str, tuple[str, ...]] = {
 
 class ChainParams(BaseModel):
     """What a chain job was asked to do, fixed when claimed: before that, only
-    `take_attendees` changes `attendees`, and `set_language` its `language` (with
-    `waits_for_models`); `mix` is set when the job runs."""
+    `take_attendees` changes `attendees`, `set_language` its `language` and `set_profile`
+    its `profile` (both with `waits_for_models`); `mix` is set when the job runs."""
 
     v: int = 1
     profile: str
@@ -465,11 +465,11 @@ def waiting_jobs(conn: sqlite3.Connection) -> list[Job]:
 
 
 def set_waits(
-    conn: sqlite3.Connection, job_id: int, waits: WaitsFor | None, *, language: str
+    conn: sqlite3.Connection, job_id: int, waits: WaitsFor | None, *, language: str, profile: str
 ) -> None:
-    """What a job in the queue waits for, seen again for `language` (a model installed
-    meanwhile); None: it waits no more, and is claimed in its turn. Its language changed
-    since it was seen: left as `set_language` made it."""
+    """What a job in the queue waits for, seen again for `language` and `profile` (a model
+    installed meanwhile); None: it waits no more, and is claimed in its turn. One of the two
+    changed since it was seen: left as `set_language` or `set_profile` made it."""
     with conn:
         conn.execute("BEGIN IMMEDIATE")
         row = conn.execute(
@@ -478,7 +478,7 @@ def set_waits(
         if row is None:
             return
         params = ChainParams.model_validate_json(row["params"])
-        if params.language != language:
+        if params.language != language or params.profile != profile:
             return
         params = params.model_copy(update={"waits_for_models": waits})
         conn.execute("UPDATE job SET params = ? WHERE id = ?", (params.model_dump_json(), job_id))
@@ -509,6 +509,33 @@ def first_text_pending(conn: sqlite3.Connection, session_id: str) -> Job | Liter
     ).fetchone():
         return False
     return job
+
+
+def engine_pending(conn: sqlite3.Connection, session_id: str) -> Job | Literal[False] | None:
+    """Whether the session's engine may still change (ADR 0100): False once its processing
+    runs or made a stage, even if it stopped since (its runs are never mixed with another
+    engine's), or for a rerun. Otherwise its first processing, whose engine changes with it,
+    or None when it has none yet (a recording)."""
+    job = latest_job(conn, session_id)
+    if job is None:
+        return None
+    assert isinstance(job.params, ChainParams)
+    if job.state not in ("queued", "failed") or job.params.rerun is not None:
+        return False
+    if conn.execute("SELECT 1 FROM run WHERE job_id = ?", (job.id,)).fetchone():
+        return False
+    return job
+
+
+def set_profile(conn: sqlite3.Connection, job: Job, profile: str) -> None:
+    """The first processing, with no stage made, now with this engine: what it waited for is
+    seen again when claimed. Within the caller's transaction."""
+    assert isinstance(job.params, ChainParams)
+    params = job.params.model_copy(update={"profile": profile, "waits_for_models": None})
+    conn.execute(
+        "UPDATE job SET params = ? WHERE id = ? AND state IN ('queued', 'failed')",
+        (params.model_dump_json(), job.id),
+    )
 
 
 def set_language(conn: sqlite3.Connection, job: Job, language: str) -> None:

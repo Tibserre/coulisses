@@ -67,10 +67,11 @@ def export(data: DataDir) -> list[dict[str, Any]]:
         sessions: list[dict[str, Any]] = []
         for number, row in enumerate(rows, start=1):
             jobs = {
-                job["id"]: (rank, job["params"])
+                job["id"]: (rank, job["rerun"], job["profile"])
                 for rank, job in enumerate(
                     conn.execute(
-                        "SELECT id, json_extract(params, '$.rerun') AS params FROM job"
+                        "SELECT id, json_extract(params, '$.rerun') AS rerun,"
+                        " json_extract(params, '$.profile') AS profile FROM job"
                         " WHERE session_id = ? AND kind = 'chain' ORDER BY id",
                         (row["id"],),
                     ).fetchall(),
@@ -96,12 +97,13 @@ def export(data: DataDir) -> list[dict[str, Any]]:
 
 
 def _run(
-    data: DataDir, session_id: str, row: Any, jobs: dict[int, tuple[int, str | None]]
+    data: DataDir, session_id: str, row: Any, jobs: dict[int, tuple[int, str | None, str | None]]
 ) -> dict[str, Any]:
-    rank, rerun = jobs.get(row["job_id"], (None, None))
+    rank, rerun, profile = jobs.get(row["job_id"], (None, None, None))
     said: dict[str, Any] = {
         "processing": rank,
         "rerun": rerun,
+        "profile": profile,
         "stage": row["stage"],
         "status": row["status"],
     }
@@ -139,34 +141,38 @@ def _run(
 
 LEARNED_RUNS = 5
 """The pace of a stage is the median of its latest successful runs on this Mac."""
-_paces: dict[tuple[Path, bool], tuple[tuple[int, int | None], dict[str, float]]] = {}
+_paces: dict[tuple[Path, bool, str], tuple[tuple[int, int | None], dict[str, float]]] = {}
 
 
-def pace(data: DataDir, *, rerun: bool) -> dict[str, float]:
+def pace(data: DataDir, *, rerun: bool, profile: str) -> dict[str, float]:
     """Minutes of work per hour of audio, by stage, learned from this Mac's latest successful
-    runs of the same sort (a first processing, or a rerun), as their provenance measured
-    them: the median of the latest `LEARNED_RUNS`. A failed run is not counted; a stage never
-    run successfully is absent (the page keeps its usual figure). A run never downloads a
-    model (they are fetched apart, on request), so none is skewed by one."""
+    runs of the same engine (ADR 0100) and sort (a first processing, or a rerun), as their
+    provenance measured them: the median of the latest `LEARNED_RUNS`. A failed run is not
+    counted; a stage never run successfully is absent (the page keeps the engine's published
+    figure). A run never downloads a model (they are fetched apart, on request), so none is
+    skewed by one."""
     where = (
         " FROM run r JOIN job j ON j.id = r.job_id AND j.kind = 'chain'"
         " JOIN session s ON s.id = r.session_id"
         " JOIN audio_source a ON a.session_id = s.id AND a.source_id = s.reference_source_id"
         " WHERE r.producer = 'engine' AND r.status = 'succeeded' AND a.duration_s > 0"
         " AND (json_extract(j.params, '$.rerun') IS NOT NULL) = ?"
+        " AND json_extract(j.params, '$.profile') = ?"
     )
     conn = connect(data)
     try:
         # shortcut: a new, removed or replaced run is seen, not an audio length changed after
         # its processing (written once, when the recording ends); key on it if that changes.
-        count, last = conn.execute(f"SELECT COUNT(*), MAX(r.rowid){where}", (rerun,)).fetchone()
-        kept = _paces.get((data.root, rerun))
+        count, last = conn.execute(
+            f"SELECT COUNT(*), MAX(r.rowid){where}", (rerun, profile)
+        ).fetchone()
+        kept = _paces.get((data.root, rerun, profile))
         if kept is not None and kept[0] == (count, last):
             return kept[1]
         rows = conn.execute(
             f"SELECT r.id, r.session_id, r.stage, a.duration_s{where}"
             " ORDER BY r.created_at DESC, r.rowid DESC",
-            (rerun,),
+            (rerun, profile),
         ).fetchall()
     finally:
         conn.close()
@@ -189,5 +195,5 @@ def pace(data: DataDir, *, rerun: bool) -> dict[str, float]:
             seen.append(prov.duration_s / 60 / (row["duration_s"] / 3600))
     learned = {stage: round(median(v), 2) for stage, v in found.items() if v}
     if not unread:  # read again next time: a file may have been unreadable for a moment
-        _paces[(data.root, rerun)] = ((count, last), learned)
+        _paces[(data.root, rerun, profile)] = ((count, last), learned)
     return learned

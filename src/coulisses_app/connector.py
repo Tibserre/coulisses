@@ -562,10 +562,16 @@ def _provenance(
     # stage reused from an older chain keeps its own in `models`' runs). Never a comparison
     # of version strings.
     last = next((p for p in provs if p.stage.value == "attribute"), provs[-1])
+    row = conn.execute(
+        "SELECT json_extract(j.params, '$.profile') FROM active_run a JOIN run r ON r.id = a.run_id"
+        " JOIN job j ON j.id = r.job_id WHERE a.session_id = ? AND a.stage = 'attribute'",
+        (session_id,),
+    ).fetchone()
+    asked: str | None = row[0] if row else None
     return SessionProvenance(
         engine_version=last.coulisses_version,
-        # The engine's provenance does not hold it: the profile in force (only one, ADR 0019).
-        profile=profile,
+        # Written by the engine since v1.16.0; before, only its processing says it (ADR 0100).
+        profile=last.profile or asked or profile,
         models={p.stage.value: p.model.repo for p in provs if p.model is not None},
         processed_at=max(p.finished_at for p in provs).strftime(ISO_FORMAT),
         duration_s=round(sum(p.duration_s for p in provs), 1),

@@ -22,12 +22,14 @@ from coulisses.api import (
     Inventory,
     ModelActionCode,
     ModelActionError,
+    ProductProfile,
     Readiness,
     catalog,
     download,
     install_bundled,
     install_environment,
     installed,
+    product_profiles,
     readiness,
     remove,
     remove_environment,
@@ -149,6 +151,7 @@ class EngineModels:
         read_catalog: Callable[[], Catalog] = catalog,
         read_installed: Callable[..., Inventory] = installed,
         read_readiness: Callable[..., Readiness] = readiness,
+        read_products: Callable[[], tuple[ProductProfile, ...]] = product_profiles,
         fetch: Callable[..., Any] = download,
         install: Callable[..., Any] = install_environment,
         discard: Callable[..., None] = remove,
@@ -164,6 +167,8 @@ class EngineModels:
         self._catalog = read_catalog
         self._installed = read_installed
         self._readiness = read_readiness
+        self.products = read_products
+        """The engines offered to the user, the shipped default first (ADR 0100)."""
         self._fetch = fetch
         self._install = install
         self._discard = discard
@@ -185,12 +190,20 @@ class EngineModels:
 
     # -- reading ------------------------------------------------------------------------
 
-    def view(self) -> ModelsView:
-        """Everything the section shows (measures the sizes on disk: about a second)."""
+    def catalog(self) -> Catalog:
+        return self._catalog()
+
+    def inventory(self) -> Inventory:
+        """What is on disk, measured (about a second)."""
+        return self._installed(root=self._root)
+
+    def view(self, profile: str | None = None) -> ModelsView:
+        """Everything the section shows (measures the sizes on disk: about a second), for
+        this engine (the shipped one by default)."""
         return ModelsView(
             catalog=self._catalog(),
             inventory=self._installed(root=self._root),
-            readiness=self._readiness(self.profile, root=self._root),
+            readiness=self.ready(profile),
             actions=self.actions(),
         )
 
@@ -198,8 +211,8 @@ class EngineModels:
         with self._lock:
             return [t.model_copy() for t in self._tasks.values()]
 
-    def ready(self) -> Readiness:
-        return self._readiness(self.profile, root=self._root)
+    def ready(self, profile: str | None = None) -> Readiness:
+        return self._readiness(profile or self.profile, root=self._root)
 
     # -- actions ------------------------------------------------------------------------
 

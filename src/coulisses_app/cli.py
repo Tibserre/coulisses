@@ -135,11 +135,15 @@ def main(argv: list[str] | None = None) -> None:
             lock.close()
         raise SystemExit(1 if failed else 0)
 
-    chain = ChainConfig.from_profile(load_profile(profile_path(DEFAULT_PROFILE)))
+    def chain_for(profile: str) -> ChainConfig:
+        return ChainConfig.from_profile(load_profile(profile_path(profile)))
+
+    chain = chain_for(DEFAULT_PROFILE)
     awake = KeepAwake()
     processor = Processor(
         data,
         chain,
+        chain_for=chain_for,
         keep_awake=awake,
         after_chain=lambda session_id: lossless.after_processing(data, session_id),
     )

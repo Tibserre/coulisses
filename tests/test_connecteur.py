@@ -161,6 +161,23 @@ def test_the_names_are_masked_everywhere(data: DataDir, recording: Path) -> None
     assert any("«échauffement»" in h["excerpt"] for h in hit)
 
 
+def test_a_session_says_the_engine_that_processed_it(data: DataDir, recording: Path) -> None:
+    """Not the service's default one (ADR 0100), when the provenance is from before v1.16.0."""
+    client, session_id, space_id = _prepared(data, recording)
+    _open(client, space_id)
+    conn = connect(data)
+    try:
+        with conn:
+            conn.execute(
+                "UPDATE job SET params = json_set(params, '$.profile', 'autre')"
+                " WHERE kind = 'chain'"
+            )
+    finally:
+        conn.close()
+    seance = client.get(f"/api/connecteur/seances/{session_id}/transcript").json()
+    assert seance["provenance"]["profile"] == "autre"
+
+
 def test_a_masked_name_finds_nothing_until_names_are_passed_on(
     data: DataDir, recording: Path
 ) -> None:

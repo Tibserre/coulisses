@@ -93,6 +93,11 @@ class Session(BaseModel):
     then its version shown's."""
     language_editable: bool = False
     """Its language may still change (`set_language`): its text is not made yet."""
+    profile: str | None = None
+    """The engine (a product profile, ADR 0100) of its latest processing, else the one chosen
+    for it; None: none chosen, it takes the default one when its processing is queued."""
+    profile_editable: bool = False
+    """Its engine may still change (`set_engine`): its processing was not taken yet."""
     processing_waits_for: WaitsFor | None = None
     """Its processing in the queue waits for a model of its language, or for another
     language (the engine no longer handles this one)."""
@@ -273,6 +278,8 @@ def _session(conn: sqlite3.Connection, row: sqlite3.Row) -> Session:
         audio=retention.status_of(conn, row, retention.get_settings(conn), datetime.now(UTC)),
         language=row["language"],
         language_editable=jobs.first_text_pending(conn, row["id"]) is not False,
+        profile=chain.profile if chain else row["profile"],
+        profile_editable=jobs.engine_pending(conn, row["id"]) is not False,
         processing_waits_for=(
             chain.waits_for_models if chain and row["job_state"] == "queued" else None
         ),
@@ -703,14 +710,15 @@ class AlreadyProcessedError(spaces.SpaceError):
 
 
 def start_processing(data: DataDir, session_id: str, *, profile: str) -> None:
-    """Queue the processing of a session that has none yet (a recording stopped on battery,
-    or repaired after a crash), with its attendees and its space's glossary."""
+    """Queue the processing of a session that has none yet (a recording stopped, on battery
+    or not, or repaired after a crash), with its attendees, its space's glossary and the
+    engine chosen for it, else `profile`."""
     conn = connect(data)
     try:
         # Checked and queued under the lock: two « Traiter » at once queue one processing.
         conn.execute("BEGIN IMMEDIATE")
         row = conn.execute(
-            "SELECT s.space_id, s.unnamed_attendees, s.audio_removed_at, s.language,"
+            "SELECT s.space_id, s.unnamed_attendees, s.audio_removed_at, s.language, s.profile,"
             " a.capture_state, a.duration_s FROM session s"
             " JOIN audio_source a ON a.session_id = s.id AND a.source_id = s.reference_source_id"
             " WHERE s.id = ?",
@@ -737,7 +745,7 @@ def start_processing(data: DataDir, session_id: str, *, profile: str) -> None:
         jobs.enqueue_chain(
             conn,
             session_id,
-            profile=profile,
+            profile=row["profile"] or profile,
             attendees=minimum,
             glossary=spaces.glossary_terms(conn, row["space_id"]),
             language=row["language"],
@@ -746,6 +754,32 @@ def start_processing(data: DataDir, session_id: str, *, profile: str) -> None:
     finally:
         conn.rollback()  # nothing left open after a refusal (no effect after the commit)
         conn.close()
+
+
+def set_engine(data: DataDir, session_id: str, profile: str) -> Session:
+    """The engine of a session whose processing was not taken from the queue yet (ADR 0100),
+    while it records included. `profile`: checked against the engine's by the caller."""
+    conn = connect(data)
+    try:
+        conn.execute("BEGIN IMMEDIATE")
+        if conn.execute("SELECT 1 FROM session WHERE id = ?", (session_id,)).fetchone() is None:
+            raise spaces.NotFoundError("Séance introuvable.")
+        pending = jobs.engine_pending(conn, session_id)
+        if pending is False:
+            raise spaces.ConflictError(
+                "Le traitement de cette séance a déjà commencé. Pour un autre moteur : "
+                "« Tout refaire », une fois le traitement fini."
+            )
+        conn.execute("UPDATE session SET profile = ? WHERE id = ?", (profile, session_id))
+        if pending is not None:
+            jobs.set_profile(conn, pending, profile)
+        conn.commit()
+    finally:
+        conn.rollback()  # nothing left open after a refusal (no effect after the commit)
+        conn.close()
+    session = get_session(data, session_id)
+    assert session is not None
+    return session
 
 
 def set_language(data: DataDir, session_id: str, language: str) -> Session:

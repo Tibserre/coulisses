@@ -1,0 +1,413 @@
+"""One or two engines (ADR 0100): the engine of a session, the default one, what is installed,
+installed or removed, and an update to make. The engine's functions are stood in for."""
+
+from __future__ import annotations
+
+import sqlite3
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any
+
+import pytest
+from coulisses.api import (
+    DEFAULT_PROFILE,
+    Catalog,
+    CatalogModel,
+    ChainConfig,
+    EnvironmentInfo,
+    ErrorCode,
+    InstalledModelInfo,
+    Inventory,
+    MissingPiece,
+    ModelActionCode,
+    ModelActionError,
+    Presentation,
+    ProductProfile,
+    Readiness,
+    StageName,
+    load_profile,
+    product_profiles,
+    profile_path,
+)
+from fastapi.testclient import TestClient
+
+from coulisses_app import jobs, processing_times
+from coulisses_app.api import create_app
+from coulisses_app.engine_models import EngineModels
+from coulisses_app.paths import DataDir
+from coulisses_app.processing import Processor, planned_stages
+from coulisses_app.spaces import ConflictError
+from coulisses_app.storage.db import connect
+
+from .conftest import FAKE_CHAIN, local_client
+from .test_import_attend import claim, import_
+
+SIZES = {"commun": 3000, "propre": 1000, "ancien": 2000}
+PRODUCTS = tuple(
+    ProductProfile(
+        name=name,
+        default=name == "precis",
+        presentation=Presentation(label=label, summary="Une phrase.", minutes_per_audio_hour=m),
+        models=models,
+        environments=environments,
+    )
+    for name, label, m, models, environments in (
+        ("precis", "Précis", 6, ("commun", "propre"), ("base", "a-part")),
+        ("rapide", "Rapide", 2.7, ("commun",), ("base",)),
+    )
+)
+
+
+class Store:
+    """The models on a pretend Mac."""
+
+    def __init__(self, root: Path) -> None:
+        self.root = root
+        self.models = {"commun", "propre"}
+        self.outdated: tuple[str, ...] = ()
+        self.fetched: list[str] = []
+        self.in_use = False
+        self.altered: set[str] = set()
+
+    def readiness(self, profile: str, root: Path | None = None) -> Readiness:
+        product = next(p for p in PRODUCTS if p.name == profile)
+        missing = tuple(
+            MissingPiece(
+                code=ErrorCode.MODEL_ALTERED if key in self.altered else ErrorCode.MODEL_MISSING,
+                stage=stage,
+                model=key,
+                announced_bytes=SIZES[key],
+                message="absent",
+                replaces="ancien" if key == "commun" and "ancien" in self.models else None,
+            )
+            for key in product.models
+            if key not in self.models or key in self.altered
+            for stage in (StageName.TRANSCRIBE, StageName.DIARIZE)
+        )
+        return Readiness(
+            profile=profile,
+            ready=not missing,
+            missing=missing,
+            outdated=self.outdated,
+            update=bool(self.outdated) or any(m.replaces for m in missing),
+        )
+
+    def inventory(self, root: Path | None = None) -> Inventory:
+        return Inventory(
+            models_dir=self.root,
+            envs_dir=self.root,
+            models=tuple(
+                InstalledModelInfo(key=k, state="intact", in_catalog=True, size_bytes=SIZES[k])
+                for k in sorted(self.models)
+            ),
+            partial_downloads=(),
+            environments=tuple(
+                EnvironmentInfo(
+                    name=name,
+                    label=f"Outils {name}",
+                    path=self.root / f"{name}-1",
+                    current=True,
+                    installed=True,
+                    size_bytes=100,
+                )
+                for name in ("base", "a-part")
+            ),
+            total_bytes=0,
+        )
+
+    def catalog(self) -> Catalog:
+        return Catalog(
+            models=tuple(
+                CatalogModel(
+                    key=key,
+                    stage=StageName.DIARIZE,
+                    role="",
+                    description="",
+                    announced_bytes=size,
+                    repo="x/y",
+                    revision="r",
+                    licence="MIT",
+                )
+                for key, size in SIZES.items()
+            )
+        )
+
+    def fetch(self, key: str, **_: Any) -> None:
+        self.fetched.append(key)
+        self.models.add(key)
+
+    def discard(self, key: str, root: Path | None = None) -> None:
+        if self.in_use:
+            raise ModelActionError(ModelActionCode.IN_USE, "utilisé", model=key)
+        self.models.remove(key)
+
+    def discard_environment(self, path: str | Path) -> None:
+        raise ModelActionError(ModelActionCode.CURRENT_ENVIRONMENT, "celui de cette version")
+
+
+@pytest.fixture
+def store(tmp_path: Path) -> Store:
+    return Store(tmp_path)
+
+
+@pytest.fixture
+def client(data: DataDir, store: Store) -> TestClient:
+    models = EngineModels(
+        "precis",
+        read_catalog=store.catalog,
+        read_installed=store.inventory,
+        read_readiness=store.readiness,
+        read_products=lambda: PRODUCTS,
+        fetch=store.fetch,
+        discard=store.discard,
+        discard_environment=store.discard_environment,
+    )
+    return local_client(
+        create_app(
+            data, FAKE_CHAIN, profile="precis", processor=None, web_dir=None, engine_store=models
+        )
+    )
+
+
+def engines(client: TestClient) -> dict[str, Any]:
+    response = client.get("/api/moteurs")
+    assert response.status_code == 200, response.text
+    return {e["profile"]: e for e in response.json()}
+
+
+def session(client: TestClient, session_id: str) -> dict[str, Any]:
+    return client.get(f"/api/seances/{session_id}").json()["session"]
+
+
+def choose(client: TestClient, session_id: str, engine: str) -> int:
+    return client.put(f"/api/seances/{session_id}/moteur", json={"moteur": engine}).status_code
+
+
+def with_db(data: DataDir, do: Callable[[sqlite3.Connection], Any]) -> Any:
+    conn = connect(data)
+    try:
+        with conn:
+            return do(conn)
+    finally:
+        conn.close()
+
+
+def test_the_real_engines_run_the_same_stages() -> None:
+    """The page's stages are read with one chain, whatever the session's engine."""
+    stages = {
+        tuple(planned_stages(ChainConfig.from_profile(load_profile(profile_path(p.name)))))
+        for p in product_profiles()
+    }
+    assert len(product_profiles()) == 2 and len(stages) == 1
+    assert product_profiles()[0].name == DEFAULT_PROFILE
+
+
+def test_both_installed_only_the_one_with_its_own_pieces_is_removable(client: TestClient) -> None:
+    found = engines(client)
+    assert [found[p]["state"] for p in ("precis", "rapide")] == ["installed", "installed"]
+    assert found["precis"]["default"] and not found["rapide"]["default"]
+    assert (found["precis"]["own_bytes"], found["rapide"]["own_bytes"]) == (1100, 0)
+    assert found["precis"]["removable"] and not found["rapide"]["removable"]
+    assert client.post("/api/moteurs/rapide/retirer").status_code == 409
+
+
+def test_the_default_engine_is_taken_by_the_next_sessions(
+    client: TestClient, recording: Path
+) -> None:
+    first = import_(client, recording)
+    assert client.put("/api/reglages/moteur", json={"moteur": "rapide"}).status_code == 200
+    assert engines(client)["rapide"]["default"]
+    assert session(client, first)["profile"] == "precis"  # already queued: as it was asked
+    assert session(client, import_(client, recording))["profile"] == "rapide"
+    assert client.put("/api/reglages/moteur", json={"moteur": "autre"}).status_code == 404
+
+
+def test_a_sessions_engine_changes_until_its_processing_is_taken(
+    client: TestClient, data: DataDir, recording: Path
+) -> None:
+    session_id = import_(client, recording)
+    assert session(client, session_id)["profile_editable"]
+    assert choose(client, session_id, "rapide") == 200
+    assert choose(client, session_id, "autre") == 404
+    job = claim(data)
+    assert job is not None and isinstance(job.params, jobs.ChainParams)
+    assert job.params.profile == "rapide"
+    assert choose(client, session_id, "precis") == 409
+    assert not session(client, session_id)["profile_editable"]
+    assert session(client, session_id)["profile"] == "rapide"
+    with_db(data, lambda conn: jobs.finish(conn, job.id, error="échec"))
+    assert choose(client, session_id, "precis") == 200  # failed before any stage: nothing to mix
+
+
+def test_an_engine_chosen_before_any_processing_is_kept(
+    client: TestClient, data: DataDir, recording: Path
+) -> None:
+    session_id = import_(client, recording)
+    with_db(data, lambda conn: conn.execute("DELETE FROM job"))  # as a recording just stopped
+    assert session(client, session_id)["profile"] is None
+    assert choose(client, session_id, "rapide") == 200
+    assert client.post(f"/api/seances/{session_id}/traiter").status_code == 202
+    job = claim(data)
+    assert job is not None and isinstance(job.params, jobs.ChainParams)
+    assert job.params.profile == "rapide"
+
+
+def test_a_job_seen_for_another_engine_keeps_what_it_waits_for(
+    client: TestClient, data: DataDir, recording: Path
+) -> None:
+    import_(client, recording)
+    waits = jobs.WaitsFor(reason="model_missing", language="fr")
+
+    def see(conn: sqlite3.Connection) -> None:
+        jobs.set_waits(conn, 1, waits, language="fr", profile="rapide")
+
+    with_db(data, see)
+    assert claim(data) is not None  # seen for an engine it no longer has: ignored
+
+
+def test_each_job_runs_the_chain_of_its_engine_and_each_learns_its_pace(
+    client: TestClient, data: DataDir, recording: Path
+) -> None:
+    session_id = import_(client, recording)
+    choose(client, session_id, "rapide")
+    asked: list[str] = []
+
+    def chain_for(profile: str) -> ChainConfig:
+        asked.append(profile)
+        return FAKE_CHAIN
+
+    job = claim(data)
+    assert job is not None
+    assert Processor(data, FAKE_CHAIN, chain_for=chain_for).run_job(job).error is None
+    assert asked == ["rapide"]
+    assert processing_times.pace(data, rerun=False, profile="rapide")
+    assert processing_times.pace(data, rerun=False, profile="precis") == {}
+    assert {r["profile"] for s in processing_times.export(data) for r in s["runs"]} == {"rapide"}
+    versions = client.get(f"/api/seances/{session_id}/versions").json()["versions"]
+    assert [v["profile"] for v in versions] == ["rapide"]
+
+    # A rerun: the engine of the version shown; another one makes everything again.
+    def rerun(**asked: str) -> int:
+        return client.post(f"/api/seances/{session_id}/relancer", json=asked).status_code
+
+    # The writings queued after the processing are not what this is about.
+    with_db(data, lambda conn: jobs.finish(conn, job.id, error=None))
+    with_db(data, lambda conn: conn.execute("DELETE FROM job WHERE kind = 'generation'"))
+    assert rerun(etape="transcribe", moteur="precis") == 422
+    assert rerun(etape="transcribe") == 202
+    again = claim(data)
+    assert again is not None and isinstance(again.params, jobs.ChainParams)
+    assert again.params.profile == "rapide"
+    assert Processor(data, FAKE_CHAIN).run_job(again).error is None
+    with_db(data, lambda conn: jobs.finish(conn, again.id, error=None))
+    assert rerun(etape="all", moteur="precis") == 202
+    assert session(client, session_id)["profile"] == "precis"
+
+
+def test_removing_an_engine_is_refused_while_a_session_waits_for_it(
+    client: TestClient, store: Store, recording: Path
+) -> None:
+    session_id = import_(client, recording)
+    refused = client.post("/api/moteurs/precis/retirer")
+    assert refused.status_code == 409 and "pas encore traitées" in refused.json()["detail"]
+    assert choose(client, session_id, "rapide") == 200
+    removed = client.post("/api/moteurs/precis/retirer")
+    assert removed.status_code == 200, removed.text
+    assert store.models == {"commun"}  # only what it alone used
+    assert removed.json()["kept_environments"] == ["Outils a-part"]  # said, not silent
+    found = engines(client)
+    assert found["precis"]["state"] == "to_install" and found["rapide"]["default"]
+    assert client.put("/api/reglages/moteur", json={"moteur": "precis"}).status_code == 409
+
+
+def test_the_only_engine_able_to_process_is_not_removed(client: TestClient, store: Store) -> None:
+    store.models = {"propre", "ancien"}
+    assert client.post("/api/moteurs/precis/retirer").status_code == 409
+    assert store.models == {"propre", "ancien"}
+
+
+def test_an_update_to_make_says_what_it_takes_replaces_and_since_when(
+    client: TestClient, store: Store
+) -> None:
+    store.models = {"propre", "ancien"}
+    found = engines(client)["precis"]
+    assert found["state"] == "update" and not found["ready"]
+    assert found["download_bytes"] == 3000  # one piece two stages lack: counted once
+    assert found["replaced"] == [{"name": "ancien", "size_bytes": 2000}]
+    since = found["update_since"]
+    assert since is not None and engines(client)["precis"]["update_since"] == since
+
+    started = client.post("/api/moteurs/precis/installer")
+    assert started.status_code == 202 and [a["name"] for a in started.json()["started"]] == [
+        "commun"
+    ]
+    store.models.add("commun")
+    found = engines(client)["precis"]
+    assert found["state"] == "installed" and found["update_since"] is None
+
+
+def test_a_model_of_an_old_revision_still_runs_and_says_what_to_replace(
+    client: TestClient, store: Store
+) -> None:
+    store.outdated = ("commun",)
+    found = engines(client)["precis"]
+    assert found["state"] == "update" and found["ready"] and found["outdated"] == ["commun"]
+    asked = client.post("/api/moteurs/precis/installer").json()
+    assert asked == {"started": [], "to_replace": ["commun"]}
+
+
+def test_a_damaged_model_is_said_and_replaced_even_while_its_language_serves(
+    client: TestClient, store: Store, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def refuse(*_: object) -> None:
+        raise ConflictError("La langue « Français » sert encore.")
+
+    monkeypatch.setattr("coulisses_app.languages.refuse_removal", refuse)
+    assert client.delete("/api/moteur/modeles/propre").status_code == 409
+    store.altered = {"propre"}
+    found = engines(client)["precis"]
+    assert not found["ready"] and found["removable"]
+    asked = client.post("/api/moteurs/precis/installer").json()
+    assert asked == {"started": [], "to_replace": ["propre"]}
+    assert client.delete("/api/moteur/modeles/propre").status_code < 300
+    assert store.models == {"commun"}
+
+
+def test_an_engine_never_installed_is_not_one_to_update(client: TestClient, store: Store) -> None:
+    """The engine says `update` for a piece both share; the own one was never here."""
+    store.models, store.outdated = {"commun"}, ("commun",)
+    found = engines(client)
+    assert found["precis"]["state"] == "to_install" and not found["precis"]["removable"]
+    assert found["precis"]["update_since"] is None and found["rapide"]["state"] == "update"
+    assert client.put("/api/reglages/moteur", json={"moteur": "precis"}).status_code == 409
+
+
+def test_a_processing_stopped_midway_keeps_its_engine_here(
+    client: TestClient, data: DataDir, store: Store, recording: Path
+) -> None:
+    session_id = import_(client, recording)
+    job = claim(data)
+    assert job is not None
+    assert Processor(data, FAKE_CHAIN).run_job(job).error is None
+    # As if it had failed on its last stage: runs made, no version shown.
+    with_db(data, lambda conn: conn.execute("DELETE FROM active_run"))
+    with_db(data, lambda conn: jobs.finish(conn, job.id, error="échec"))
+    refused = client.post("/api/moteurs/precis/retirer")
+    assert refused.status_code == 409 and "inachevé" in refused.json()["detail"]
+    assert "propre" in store.models and engines(client)["precis"]["default"]
+    assert choose(client, session_id, "rapide") == 409
+
+
+def test_a_processing_stopped_before_it_was_taken_may_change_engine(
+    client: TestClient, data: DataDir, recording: Path
+) -> None:
+    session_id = import_(client, recording)
+    with_db(data, lambda conn: jobs.mark_stopped(conn, 1, only_queued=True))
+    assert choose(client, session_id, "rapide") == 200
+    assert session(client, session_id)["profile"] == "rapide"
+
+
+def test_a_removal_that_fails_leaves_the_default_engine(client: TestClient, store: Store) -> None:
+    store.in_use = True
+    assert client.post("/api/moteurs/precis/retirer").status_code >= 400
+    assert engines(client)["precis"]["default"] and "propre" in store.models

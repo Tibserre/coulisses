@@ -40,8 +40,10 @@ def removed() -> Removed:
 
 
 @pytest.fixture
-def client(data: DataDir, removed: Removed) -> TestClient:
-    store = engine_models.EngineModels("essai", discard=removed)
+def client(data: DataDir, removed: Removed, fake_languages: FakeLanguages) -> TestClient:
+    store = engine_models.EngineModels(
+        "essai", discard=removed, read_readiness=fake_languages.readiness
+    )
     return local_client(
         create_app(
             data, FAKE_CHAIN, profile="essai", processor=None, web_dir=None, engine_store=store
