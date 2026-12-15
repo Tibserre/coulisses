@@ -1,6 +1,6 @@
 # 0090 — « Qui parle ? » : nommer les voix comme on dit qui est là
 
-Statut : Acceptée (2026-11-19, maquettes de la page 5 de la toile validées par l'utilisateur ; puis, sur les trois écarts avec 0062 : « La plus bavarde d'abord », « Invité d'office », « L'onde de la séance »). Remplace, dans l'ADR 0062, la forme du nommage guidé (le voile, la carte, la frise et le champ du bas) ; le reste de 0062 (les détails de la séance à leur place) est inchangé.
+Statut : Acceptée (2026-11-19, maquettes de la page 5 de la toile validées par l'utilisateur ; puis, sur les trois écarts avec 0062 : « La plus bavarde d'abord », « Invité d'office », « L'onde de la séance »). Remplace, dans l'ADR 0062, la forme du nommage guidé (le voile, la carte, la frise et le champ du bas) ; le reste de 0062 (les détails de la séance à leur place) est inchangé. Précisée le 2026-12-14 par 0103 : « C'est Marie ? » se pose aussi hors de « Qui parle ? », dans l'en-tête, la liste des voix et sur une réplique.
 
 ## Contexte
 Deux façons de nommer cohabitaient, qui ne se ressemblaient pas : la liste sous la réplique et la carte guidée sous un voile. Et un nom nouveau posait une question (l'ajouter à l'espace, ou juste ce nom), alors qu'à l'enregistrement on a décidé : invité d'office, membre si l'on veut (0088). Rien ne reprenait les pastilles, les grands avatars ni la feuille « Qui est là ? ».

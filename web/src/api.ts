@@ -366,6 +366,9 @@ export interface Space {
   id: number;
   name: string;
   voice_recognition: boolean;
+  /** « Reconnaître ces voix la prochaine fois ? » was answered (yes or no): never again
+   *  for this space (ADR 0103). */
+  voice_recognition_offered: boolean;
   /** « Jeu et personnages » (ADR 0091): Jeu ⇄ Discussion, the chapters' genre, characters. */
   theatre: boolean;
   archived: boolean;
@@ -927,7 +930,13 @@ export type EditRequest =
   | { kind: "edit_texts"; lines: { turn: number; text: string }[] }
   | { kind: "set_phase"; turn: number; phase_kind?: PhaseKind | null; title?: string | null }
   | { kind: "remove_phase"; turn: number }
-  | { kind: "reject_voice_match"; speaker: string; person_id: number };
+  | { kind: "reject_voice_match"; speaker: string; person_id: number }
+  /** Several voices named at once (the voices recognised, ADR 0103): all written or none,
+   *  one batch, one Cmd-Z; a person who already has a voice is a merge, as for one. */
+  | {
+      kind: "assign_speakers";
+      voices: { speaker: string; person_id?: number | null; name?: string | null; character?: string | null }[];
+    };
 
 export type Provenance = Record<string, unknown> & {
   run_id: string;
@@ -1397,7 +1406,7 @@ export const api = {
         | "connector_access"
         | "connector_names"
       >
-    >,
+    > & { voice_recognition_offered?: true },
   ) => send<Space>("PATCH", `/api/espaces/${id}`, changes),
   people: (spaceId: number) =>
     getJson<Person[]>(`/api/espaces/${spaceId}/personnes`),
