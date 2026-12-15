@@ -8,6 +8,7 @@ import {
   lineSlides,
   finishingOver,
   processingDiscs,
+  processingLine,
   shownMinutes,
   stepValue,
   toggleAttendee,
@@ -286,4 +287,14 @@ test("the processing stays until its new version is read; not when there is none
   assert.equal(finishingOver("attribute-b", "attribute-b", null), true);
   assert.equal(finishingOver(null, null, null), true);
   assert.equal(finishingOver("attribute-b", null, "illisible"), true);
+});
+
+test("one figure for a processing: its slower side, whole while they are joined, never back", () => {
+  const at = (text: StageView[], voices: StageView, before: { text: number; voices: number } | null = null) =>
+    processingLine([...text, voices, stage("attribute", "pending")], before);
+  const text = [stage("transcribe", "succeeded"), stage("align", "succeeded")];
+  assert.equal(at(text, stage("diarize", "running", [42, 100])).share, 0.42);
+  assert.equal(at(text, stage("diarize", "running", [1, 100]), { text: 1, voices: 0.42 }).share, 0.42);
+  assert.equal(at(text, stage("diarize", "pending")).share, 0);
+  assert.equal(at(text, stage("diarize", "succeeded")).share, 1);
 });

@@ -2797,6 +2797,103 @@ body:has(.cl-voices-offer) .cl-update-card {
   gap: 6px;
 }
 
+/* « En cours » (ADR 0106, planche Colonne3EnCours): a warm tile under the head. */
+.cl-live {
+  flex: none;
+  margin-bottom: 10px;
+  padding: 8px 6px 6px;
+  border-radius: 16px;
+  background: color-mix(in srgb, var(--color-accent) 11%, var(--color-background-surface));
+}
+
+.cl-live ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.cl-live__title {
+  margin: 0;
+  padding: 0 8px;
+  line-height: 28px;
+  font-size: inherit;
+  font-weight: 600;
+  color: var(--color-accent);
+}
+
+.cl-live__row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 30px;
+  padding: 0 8px;
+  border-radius: 8px;
+  color: color-mix(in srgb, var(--color-text-primary) 85%, transparent);
+  text-decoration: none;
+}
+
+.cl-live__row:hover,
+.cl-live__row:focus-visible,
+.cl-live__row[aria-current] {
+  background: color-mix(in srgb, var(--color-accent) 10%, transparent);
+  color: var(--color-text-primary);
+}
+
+.cl-live__row[aria-current] {
+  font-weight: var(--font-weight-medium);
+}
+
+.cl-live__mark {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--color-accent);
+}
+
+.cl-live__rec {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: currentColor;
+  box-shadow: 0 0 0 4px color-mix(in srgb, currentColor 18%, transparent);
+}
+
+.cl-live__rec[data-paused] {
+  box-shadow: none;
+  opacity: 0.5;
+}
+
+.cl-live__ring {
+  rotate: -90deg;
+  stroke: currentColor;
+}
+
+.cl-live__ring circle:first-child {
+  stroke: color-mix(in srgb, var(--color-text-primary) 16%, transparent);
+}
+
+.cl-live__ring circle + circle {
+  transition: stroke-dasharray 400ms ease;
+}
+
+.cl-live__value {
+  margin-left: auto;
+  flex: none;
+  font-size: 12.5px;
+  font-weight: var(--font-weight-medium);
+  font-variant-numeric: tabular-nums;
+  color: var(--color-accent);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cl-live__ring circle + circle {
+    transition: none;
+  }
+}
+
 .cl-group__title {
   display: flex;
   align-items: center;
@@ -3008,18 +3105,6 @@ body:has(.cl-voices-offer) .cl-update-card {
   margin-inline: var(--spacing-1);
   border-radius: var(--radius-full);
   background: var(--color-text-secondary);
-}
-
-.cl-tree__dot[data-dot="processing"] {
-  background: var(--coulisses-chapter-main-ink);
-}
-
-.cl-tree__dot[data-dot="recording"] {
-  background: var(--color-accent);
-}
-
-.cl-tree__dot[data-dot="failed"] {
-  background: var(--color-warning);
 }
 
 .cl-tree__dot[data-dot="steps"] {

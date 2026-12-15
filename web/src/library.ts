@@ -60,24 +60,39 @@ export function shortDay(iso: string): string {
 }
 
 /** What a group of the side column shows at first: the `limit` latest, and any other one
- *  that must stay in sight (open, recording, processing, failed). */
+ *  that must stay in sight (the one open). */
 export function visibleSessions<T>(list: T[], limit: number, pinned: (s: T) => boolean): T[] {
   return list.filter((s, i) => i < limit || pinned(s));
 }
 
-export type SessionDot = "recording" | "processing" | "failed" | null;
+export type UnderWayKind = "recording" | "processing" | "waiting" | "failed";
 
-/** The one mark a session carries in the side column, when something is going on. */
-export function sessionDot(
-  s: Pick<Session, "job_state" | "duration_s"> & { processing_stopped?: boolean },
+/** What goes on with a session, or null. */
+export function underWay(
+  s: Pick<Session, "id" | "job_state"> & { processing_stopped?: boolean },
   recording: string | null,
-  id: string,
-): SessionDot {
-  if (recording === id) return "recording";
-  if (s.job_state === "queued" || s.job_state === "running") return "processing";
-  // Stopped by the user (ADR 0070): not an error, no red dot.
+): UnderWayKind | null {
+  if (recording === s.id) return "recording";
+  if (s.job_state === "running") return "processing";
+  if (s.job_state === "queued") return "waiting";
+  // Stopped by the user (ADR 0070): not an error.
   if (s.job_state === "failed" && !s.processing_stopped) return "failed";
   return null;
+}
+
+const UNDER_WAY_ORDER: UnderWayKind[] = ["recording", "processing", "waiting", "failed"];
+
+/** « En cours », at the head of the column: what records first, then what is processed, what
+ *  waits, what failed; the most recent first in each. */
+export function sessionsUnderWay(
+  sessions: Session[],
+  recording: string | null,
+): { session: Session; kind: UnderWayKind }[] {
+  const rows = [...sessions].sort(byDate).flatMap((session) => {
+    const kind = underWay(session, recording);
+    return kind ? [{ session, kind }] : [];
+  });
+  return UNDER_WAY_ORDER.flatMap((kind) => rows.filter((r) => r.kind === kind));
 }
 
 /** A file being imported: its name, how much is sent, and the space it goes to. */

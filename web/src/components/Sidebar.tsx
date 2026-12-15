@@ -14,10 +14,9 @@ import {
   Plus,
   Settings,
 } from "lucide-react";
-import { api, type Person, type Session } from "../api.ts";
+import { api, type Person, type RecordingState, type Session } from "../api.ts";
 import {
   onLibraryChanged,
-  sessionDot,
   sessionHref,
   sessionName,
   visibleSessions,
@@ -27,6 +26,7 @@ import {
 } from "../library.ts";
 import { Face } from "./AttendeesSheet.tsx";
 import { SessionMenu } from "./SessionMenu.tsx";
+import { UnderWay } from "./UnderWay.tsx";
 import type { MoveSessions } from "../useMoveSessions.tsx";
 
 const FOLDED_KEY = "coulisses.repli";
@@ -43,13 +43,13 @@ function readFolded(): Set<string> {
 }
 
 /** The side column (ADR 0106): one space at a time, the one looked at. Its name heads it
- *  (the list of the others behind it), its faces open its page; then its projects as
+ *  (the list of the others behind it), its faces open its page; then what goes on, its projects as
  *  groups, « Sans projet », « Ajouter », and « Réglages » at the bottom. A session
  *  is dragged onto a project (or « Sans projet ») to move it. Folding is remembered. */
 export function Sidebar({
   node,
   spaces,
-  recordingId,
+  recording,
   stepsLeft = 0,
   current,
   onShowSpace,
@@ -65,7 +65,7 @@ export function Sidebar({
   node: SpaceNode | null;
   /** Every space, archived ones too: the list behind the name. */
   spaces: SpaceNode[];
-  recordingId: string | null;
+  recording: RecordingState | null;
   /** Steps an update asks on this Mac, not dismissed (ADR 0049): a dot on « Réglages ». */
   stepsLeft?: number;
   /** What the main pane shows: a session, or a space's page. */
@@ -117,6 +117,7 @@ export function Sidebar({
   };
 
   const space = node?.space ?? null;
+  const recordingId = recording?.session_id ?? null;
   return (
     <nav className="cl-sidebar" aria-label="Espace et séances">
       {node && space ? (
@@ -144,6 +145,12 @@ export function Sidebar({
               </span>
             </div>
           )}
+          <UnderWay
+            key={space.id}
+            sessions={[...node.loose, ...[...node.projects, ...node.archived].flatMap((p) => p.sessions)]}
+            recording={recording}
+            currentId={current.sessionId}
+          />
           <div className="cl-groups">
             {node.projects.map((p) => (
               <ProjectGroup
@@ -581,7 +588,7 @@ function ProjectGroup({
 }
 
 /** At first, the latest sessions of a group; the others on demand (none hidden). The one
- *  open or recording is always among those shown. */
+ *  open is always among those shown; what goes on is said above, in « En cours ». */
 const SHOWN_SESSIONS = 5;
 
 function SessionRows({
@@ -602,8 +609,7 @@ function SessionRows({
   onError: (message: string) => void;
 }) {
   const [all, setAll] = useState(false);
-  const pinned = (s: Session) => s.id === currentId || sessionDot(s, recordingId, s.id) !== null;
-  const shown = all ? sessions : visibleSessions(sessions, SHOWN_SESSIONS, pinned);
+  const shown = all ? sessions : visibleSessions(sessions, SHOWN_SESSIONS, (s) => s.id === currentId);
   const more = sessions.length - shown.length;
   return (
     <>
@@ -631,12 +637,6 @@ function SessionRows({
   );
 }
 
-const DOT_LABEL = {
-  recording: "En cours d'enregistrement",
-  processing: "En traitement",
-  failed: "Traitement en échec",
-} as const;
-
 /** A session: its title alone. Pointed at, three dots: put it in a project, keep its audio,
  *  delete it (asked first, saying what is lost, as on the page of the session). */
 function SessionRow({
@@ -656,7 +656,6 @@ function SessionRow({
   onMove: MoveSessions;
   onError: (message: string) => void;
 }) {
-  const dot = sessionDot(session, recordingId, session.id);
   const recording = session.id === recordingId;
   const places: [number | null, string][] = [
     ...spaceNode.projects.map((p): [number, string] => [p.project.id, p.project.name]),
@@ -676,7 +675,6 @@ function SessionRow({
         }}
       >
         <span className="cl-tree__label">{sessionName(session)}</span>
-        {dot && <span className="cl-tree__dot" data-dot={dot} title={DOT_LABEL[dot]} aria-label={DOT_LABEL[dot]} />}
       </a>
       {!recording && (
         <span className="cl-tree__actions">

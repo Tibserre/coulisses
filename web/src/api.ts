@@ -47,6 +47,9 @@ export interface Session {
   profile_editable: boolean;
   /** What its queued processing waits for (ADR 0072), or null. */
   processing_waits_for: ProcessingWait | null;
+  /** In the list only: the stages of the processing under way, read like the page's; null
+   *  when none runs. */
+  processing_stages?: StageView[] | null;
 }
 
 /** One engine (ADR 0100), as `GET /api/moteurs` gives it; the shipped default first. */

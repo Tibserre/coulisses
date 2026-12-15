@@ -11,9 +11,10 @@ import {
   nameMatches,
   noteSpace,
   parseRoute,
-  sessionDot,
   sessionHref,
   sessionName,
+  sessionsUnderWay,
+  underWay,
   unreadVoices,
 } from "./library.ts";
 
@@ -39,14 +40,14 @@ test("a session without a title is named by its day", () => {
 });
 
 test("the side column marks what is going on", () => {
-  assert.equal(sessionDot({ job_state: null, duration_s: null }, "s1", "s1"), "recording");
-  assert.equal(sessionDot({ job_state: "running", duration_s: 10 }, null, "s1"), "processing");
+  assert.equal(underWay({ id: "s1", job_state: null }, "s1"), "recording");
+  assert.equal(underWay({ id: "s1", job_state: "running" }, null), "processing");
   assert.equal(
-    sessionDot({ job_state: "failed", duration_s: 10, processing_stopped: true }, null, "s1"),
+    underWay({ id: "s1", job_state: "failed", processing_stopped: true }, null),
     null,
   );
-  assert.equal(sessionDot({ job_state: "failed", duration_s: 10 }, null, "s1"), "failed");
-  assert.equal(sessionDot({ job_state: "done", duration_s: 10 }, null, "s1"), null);
+  assert.equal(underWay({ id: "s1", job_state: "failed" }, null), "failed");
+  assert.equal(underWay({ id: "s1", job_state: "done" }, null), null);
 });
 
 const space = (id: number, archived = false): Space =>
@@ -191,4 +192,25 @@ test("a move is undone per project left, without the sessions already there", ()
 test("the voices that could not be read are said with their sessions, once each", () => {
   assert.equal(unreadVoices([]), null);
   assert.match(unreadVoices(["« Lundi »", "« Lundi »", "la séance du 03/12/2026"])!, /les voix de « Lundi », la séance du 03\/12\/2026 pour/);
+});
+
+test("« En cours »: recording, processed, waiting, failed, the latest first in each", () => {
+  const at = (id: string, day: string, job_state: string | null, more = {}) =>
+    ({ ...session(id, 1, null, day), job_state, ...more }) as Session;
+  const rows = sessionsUnderWay(
+    [
+      at("failed", "07", "failed"),
+      at("done", "06", "done"),
+      at("stopped", "06", "failed", { processing_stopped: true }),
+      at("old", "01", "running"),
+      at("new", "02", "running"),
+      at("queued", "05", "queued"),
+      at("rec", "03", null),
+    ],
+    "rec",
+  );
+  assert.deepEqual(
+    rows.map((r) => [r.session.id, r.kind]),
+    [["rec", "recording"], ["new", "processing"], ["old", "processing"], ["queued", "waiting"], ["failed", "failed"]],
+  );
 });

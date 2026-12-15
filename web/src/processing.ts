@@ -130,6 +130,18 @@ export function processingDiscs(
   };
 }
 
+/** The processing as one share, 0 to 1: the slower of the two sides, whole once « Qui a dit
+ *  quoi » joins them. The line of the session's page and the figure of the column. */
+export function processingLine(
+  stages: StageView[],
+  before: Pick<Discs, "text" | "voices"> | null = null,
+): { share: number; discs: Discs } {
+  const discs = processingDiscs(stages, null, before);
+  return { share: lineOf(discs), discs };
+}
+
+export const lineOf = (discs: Discs): number => (discs.joining ? 1 : Math.min(discs.text, discs.voices));
+
 /** The minutes shown never go up when the estimate wavers, and come down at most one a
  *  second when it drops (`seconds`: since the last change shown): it slides there, never
  *  jumps (ADR 0096). */

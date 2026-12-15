@@ -516,7 +516,7 @@ function Shell({ route }: { route: Route }) {
               // The column follows what is open: a space chosen opens its page.
               window.location.hash = `#/espaces/${id}`;
             }}
-            recordingId={recording?.session_id ?? null}
+            recording={recording}
             // The pill says the engine's: no dot for it as well.
             stepsLeft={updates.notices.length - (enginePill ? 1 : 0)}
             current={{
