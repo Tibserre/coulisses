@@ -41,7 +41,9 @@ BUNDLE_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9.-]*")
 """An app's identifier, as `open -b` reads it: never an option nor empty."""
 WAKE_WAIT_S = 60.0
 WAKE_POLL_S = 0.5
-PROTOCOL_VERSIONS = ("2025-06-18", "2025-03-26", "2024-11-05")
+PROTOCOL_VERSIONS = ("2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05")
+"""Newest first: the one answered to a client asking for a version not listed. 2026-07-28
+drops the handshake; its clients fall back to it on « Méthode inconnue » (server/discover)."""
 
 
 @dataclass(frozen=True)
