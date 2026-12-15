@@ -7,9 +7,10 @@ import { ProgressBar } from "@astryxdesign/core/ProgressBar";
 import { SegmentedControl, SegmentedControlItem } from "@astryxdesign/core/SegmentedControl";
 import { Skeleton } from "@astryxdesign/core/Skeleton";
 import { Text } from "@astryxdesign/core/Text";
+import { Tooltip } from "@astryxdesign/core/Tooltip";
 import { Check } from "lucide-react";
 import { api, type Engine, type ModelAction, type ModelsView } from "../api.ts";
-import { engineChoice, hourTime, included, installedEngines, lower, weaker } from "../engines.ts";
+import { engineChoice, hourSource, hourTime, included, installedEngines, lower, weaker } from "../engines.ts";
 import { gigabytes } from "../models.ts";
 import { lineState, type ProgressLine } from "../onboarding.ts";
 import { onStepsChanged, stepsChanged } from "../steps.ts";
@@ -25,6 +26,11 @@ let version = 0;
 function changed() {
   version += 1;
   stale = true;
+}
+
+/** Its time per hour, saying on hover whether this Mac measured it (P7). */
+function HourTime({ engine, children }: { engine: Engine; children: ReactElement }) {
+  return <Tooltip content={hourSource(engine)}>{children}</Tooltip>;
 }
 
 export function readEngines(): Promise<Engine[]> {
@@ -105,7 +111,9 @@ export function EnginePick({
               >
                 <span className="cl-modelpick__option">
                   <span>{e.label}</span>
-                  <span className="cl-modelpick__about">{hourTime(e)} par heure</span>
+                  <HourTime engine={e}>
+                    <span className="cl-modelpick__about">{hourTime(e)} par heure</span>
+                  </HourTime>
                 </span>
                 {e.profile === value && <Check size={16} strokeWidth={1.75} aria-hidden />}
               </button>
@@ -150,10 +158,12 @@ export function EngineCards({
               {/* The one Coulisses ships as the default comes first. */}
               {k === 0 && <span className="cl-engine__reco">Recommandé</span>}
             </span>
-            <span className="cl-engine__time">
-              <b>{hourTime(e)}</b>
-              <span>par heure enregistrée</span>
-            </span>
+            <HourTime engine={e}>
+              <span className="cl-engine__time">
+                <b>{hourTime(e)}</b>
+                <span>par heure enregistrée</span>
+              </span>
+            </HourTime>
             {e.strengths?.length ? (
               <span className="cl-engine__marks">
                 {e.strengths.map((s) => (
@@ -327,7 +337,12 @@ export function EnginesSection({
                     {toUpdate && !e.ready ? (
                       <span className="cl-langcard__wait">Les séances attendent</span>
                     ) : (
-                      <Text type="supporting">{hourTime(e)} par heure</Text>
+                      <HourTime engine={e}>
+                        {/* Outside any control here: reachable with the keyboard. */}
+                        <span tabIndex={0}>
+                          <Text type="supporting">{hourTime(e)} par heure</Text>
+                        </span>
+                      </HourTime>
                     )}
                     {toUpdate ? (
                       onUpdate && (

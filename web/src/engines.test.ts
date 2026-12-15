@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Engine, MissingPiece, ProcessingWait, ModelsView } from "./api.ts";
-import { engineCardDue, engineChoice, engineName, engineOf, hourTime, included, installedEngines, viewFor, waitsForUpdate, weaker } from "./engines.ts";
+import { engineCardDue, engineChoice, engineName, engineOf, hourSource, hourTime, included, installedEngines, viewFor, waitsForUpdate, weaker } from "./engines.ts";
 
 const engine = (profile: string, more: Partial<Engine> = {}): Engine => ({
   profile,
@@ -83,4 +83,9 @@ test("the engine is named only when it is one of two", () => {
   assert.equal(engineName([a], [a, b]), "moteur a");
   assert.equal(engineName([a, b], [a, b]), "moteur");
   assert.equal(engineName([a], [a]), "moteur");
+});
+
+test("the time per hour says whether it was measured on this Mac", () => {
+  assert.match(hourSource(engine("m", { minutes_measured: true })), /Mesuré/);
+  assert.match(hourSource(engine("e")), /Estimation/);
 });
