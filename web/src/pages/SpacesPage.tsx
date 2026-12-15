@@ -12,6 +12,7 @@ import {
   api,
   type ActionInfo,
   type GlossaryEntry,
+  type KnownVoices,
   type Language,
   type Person,
   type Project,
@@ -22,7 +23,7 @@ import {
   type TermsAdded,
   type TermsPreview,
 } from "../api.ts";
-import { Check, ChevronDown, ChevronLeft, ChevronRight, Folder, Info, Plus, Search, Upload } from "lucide-react";
+import { Check, ChevronDown, ChevronLeft, ChevronRight, Folder, Info, Plus, Search, TriangleAlert, Upload } from "lucide-react";
 import { LanguageDownloadDialog, LanguagePick, useLanguages } from "../components/Languages.tsx";
 import { labelOf, languageReady, languageWord } from "../languages.ts";
 import { EditableTitle } from "../components/EditableTitle.tsx";
@@ -37,7 +38,9 @@ import {
   sessionName,
   type ConnectorChoice,
   type SpacePart,
+  unreadVoices,
 } from "../library.ts";
+import type { MoveSessions } from "../useMoveSessions.tsx";
 
 /** A space (a troupe, a team, a client; ADR 0020): a dashboard of tiles, each the size of
  *  its weight (ADR 0105), and the detail pages its tiles open (people, glossary, projects).
@@ -47,12 +50,14 @@ export function SpacePage({
   part,
   projects,
   sessions,
+  onMove,
   onChanged,
 }: {
   id: number;
   part: SpacePart | null;
   projects: Project[];
   sessions: Session[] | null;
+  onMove: MoveSessions;
   onChanged: () => Promise<void>;
 }) {
   const [spaces, setSpaces] = useState<Space[] | null>(null);
@@ -82,6 +87,7 @@ export function SpacePage({
           part={part}
           projects={projects.filter((p) => p.space_id === space.id && !p.archived)}
           sessions={(sessions ?? []).filter((s) => s.space_id === space.id)}
+          onMove={onMove}
           onChanged={async () => {
             await load();
             await onChanged();
@@ -140,6 +146,7 @@ interface SpaceData {
   projects: Project[];
   sessions: Session[];
   attempt: Attempt;
+  onMove: MoveSessions;
   reload: () => Promise<void>;
   onChanged: () => Promise<void>;
   onError: (message: string | null) => void;
@@ -150,6 +157,7 @@ function SpaceView({
   part,
   projects,
   sessions,
+  onMove,
   onChanged,
   onError,
 }: {
@@ -157,6 +165,7 @@ function SpaceView({
   part: SpacePart | null;
   projects: Project[];
   sessions: Session[];
+  onMove: MoveSessions;
   onChanged: () => Promise<void>;
   onError: (message: string | null) => void;
 }) {
@@ -186,7 +195,7 @@ function SpaceView({
     }
   };
 
-  const data: SpaceData = { space, people, glossary, projects, sessions, attempt, reload, onChanged, onError };
+  const data: SpaceData = { space, people, glossary, projects, sessions, attempt, onMove, reload, onChanged, onError };
   if (part === "personnes") return <PeoplePage {...data} />;
   if (part === "glossaire") return <GlossaryPage {...data} />;
   if (part === "projets") return <ProjectsPage {...data} />;
@@ -294,6 +303,28 @@ function Dashboard(d: SpaceData) {
   const { space, people, glossary, projects, sessions, attempt } = d;
   const present = (people ?? []).filter((p) => !p.archived);
   const terms = (glossary ?? []).filter((e) => !e.archived);
+  // Whose voice is known (ADR 0103), only while voices are recognised here.
+  const [known, setKnown] = useState<KnownVoices | null>(null);
+  // Kept by the tile: the banner is cleared by the next success, whatever it was (P8).
+  const [knownError, setKnownError] = useState<string | null>(null);
+  useEffect(() => {
+    setKnownError(null);
+    if (!space.voice_recognition) return setKnown(null);
+    let left = false;
+    api.knownVoices(space.id).then(
+      (k) => !left && setKnown(k),
+      (e: Error) => {
+        if (left) return;
+        setKnown(null);
+        setKnownError(`Les voix connues n'ont pas pu être lues : ${e.message}`);
+      },
+    );
+    return () => {
+      left = true;
+    };
+  }, [space.id, space.voice_recognition, people]);
+  const voicesTrouble = knownError ?? (known && unreadVoices(known.problems));
+  const knownPeople = present.filter((p) => known?.people.includes(p.id));
   return (
     <>
       <header className="cl-bento__top">
@@ -330,6 +361,32 @@ function Dashboard(d: SpaceData) {
           area="5 / 1 / span 1 / span 5"
           info="Activé, Coulisses reconnaît les voix déjà nommées et propose leur nom (« C'est Marie ? ») : c'est toujours vous qui confirmez. Désactivé, les voix ne sont jamais comparées d'une séance à l'autre."
         >
+          {knownPeople.length > 0 && (
+            <Tooltip content={`Voix connues : ${knownPeople.map((p) => p.name).join(", ")}`}>
+              <span
+                className="cl-faces"
+                tabIndex={0}
+                role="img"
+                aria-label={`Voix connues : ${knownPeople.map((p) => p.name).join(", ")}`}
+              >
+                {knownPeople.slice(0, knownPeople.length > 5 ? 4 : 5).map((p) => (
+                  <Face key={p.id} person={p} size="md" />
+                ))}
+                {knownPeople.length > 5 && (
+                  <span className="cl-face" data-size="md" data-over aria-hidden>
+                    +{knownPeople.length - 4}
+                  </span>
+                )}
+              </span>
+            </Tooltip>
+          )}
+          {voicesTrouble && (
+            <Tooltip content={voicesTrouble}>
+              <span className="cl-tile__info" tabIndex={0} role="img" aria-label={voicesTrouble}>
+                <TriangleAlert size={15} strokeWidth={1.75} aria-hidden />
+              </span>
+            </Tooltip>
+          )}
           <Switch
             label="Voix reconnues"
             isLabelHidden
@@ -1142,7 +1199,7 @@ const DRAG_TYPE = "application/x-coulisses-seances";
 /** One project per tile on the left, its sessions on the right: checked, then « Déplacer
  *  vers… », or dragged onto a project. */
 function ProjectsPage(d: SpaceData) {
-  const { space, projects, sessions, attempt } = d;
+  const { space, projects, sessions, attempt, onMove } = d;
   const [shown, setShown] = useState<number | null>(projects[0]?.id ?? null);
   const [checked, setChecked] = useState<string[]>([]);
   const [menu, setMenu] = useState(false);
@@ -1151,12 +1208,12 @@ function ProjectsPage(d: SpaceData) {
   const name = projects.find((p) => p.id === shown)?.name ?? "Sans projet";
   const move = async (ids: string[], to: number | null) => {
     setMenu(false);
-    if (await attempt(() => api.moveSessions(ids, to))) setChecked([]);
+    if (await attempt(() => onMove(ids, to))) setChecked([]);
   };
   const moveToNew = async (ids: string[], projectName: string) => {
     const ok = await attempt(async () => {
       const made = await api.createProject(space.id, projectName);
-      await api.moveSessions(ids, made.id);
+      await onMove(ids, made.id, projectName);
     });
     if (ok) setChecked([]);
     // Made, but the move refused: the new project shows all the same, so it is not made twice.

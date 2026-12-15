@@ -1,7 +1,21 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Project, Session, Space } from "./api.ts";
-import { buildTree, columnSpace, connectorChanges, connectorChoice, nameMatches, noteSpace, parseRoute, sessionDot, sessionHref, sessionName } from "./library.ts";
+import {
+  moveBack,
+  movedText,
+  buildTree,
+  columnSpace,
+  connectorChanges,
+  connectorChoice,
+  nameMatches,
+  noteSpace,
+  parseRoute,
+  sessionDot,
+  sessionHref,
+  sessionName,
+  unreadVoices,
+} from "./library.ts";
 
 const NOW = new Date("2026-10-07T12:00:00Z");
 
@@ -160,4 +174,21 @@ test("a name is found without minding case or accents", () => {
   assert.ok(nameMatches("Léa", "lea"));
   assert.ok(nameMatches("Maëlle", "MAEL"));
   assert.ok(!nameMatches("Paul", "lea"));
+});
+
+test("a move is undone per project left, without the sessions already there", () => {
+  const at = (id: string, project_id: number | null) => ({ id, project_id }) as Session;
+  const all = [at("a", 1), at("b", null), at("c", 1), at("d", 2)];
+  assert.deepEqual(moveBack(all, ["a", "b", "c", "d"], 2), [
+    [1, ["a", "c"]],
+    [null, ["b"]],
+  ]);
+  assert.deepEqual(moveBack(all, ["d"], 2), []);
+  assert.equal(movedText(1, null), "Séance rangée dans «\u00a0Sans projet\u00a0»");
+  assert.equal(movedText(2, "Tournée"), "2 séances rangées dans «\u00a0Tournée\u00a0»");
+});
+
+test("the voices that could not be read are said with their sessions, once each", () => {
+  assert.equal(unreadVoices([]), null);
+  assert.match(unreadVoices(["« Lundi »", "« Lundi »", "la séance du 03/12/2026"])!, /les voix de « Lundi », la séance du 03\/12\/2026 pour/);
 });

@@ -1,3 +1,4 @@
+import { ToastViewport } from "@astryxdesign/core/Toast";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Banner } from "@astryxdesign/core/Banner";
 import { Button } from "@astryxdesign/core/Button";
@@ -49,6 +50,7 @@ import { RecordingPage } from "./pages/RecordingPage.tsx";
 import { SessionPage } from "./pages/SessionPage.tsx";
 import { SettingsPage } from "./pages/SettingsPage.tsx";
 import { NewSpaceForm, SpacePage } from "./pages/SpacesPage.tsx";
+import { useMoveSessions } from "./useMoveSessions.tsx";
 import { coulissesTheme } from "./theme/coulisses.js";
 
 export function App() {
@@ -64,7 +66,10 @@ export function App() {
     <InternationalizationProvider locale="fr-FR" messages={{ "fr-FR": frFR }}>
       <Theme theme={coulissesTheme}>
         <MotionConfig reducedMotion="user">
-          <Shell route={route} />
+          {/* Messages above the player bar (61 px), never over its speeds. */}
+          <ToastViewport inset={{ bottom: 80 }}>
+            <Shell route={route} />
+          </ToastViewport>
         </MotionConfig>
       </Theme>
     </InternationalizationProvider>
@@ -408,6 +413,14 @@ function Shell({ route }: { route: Route }) {
       )
     : undefined;
 
+  const moveSessions = useMoveSessions(
+    sessions ?? [],
+    projects,
+    route.page !== "session",
+    refresh,
+    setSideError,
+  );
+
   const tree = buildTree(spaces, projects, sessions ?? []);
   const mainKey =
     route.page === "session"
@@ -487,6 +500,7 @@ function Shell({ route }: { route: Route }) {
             onImport={(spaceId, projectId) => askImport({ spaceId, projectId })}
             sending={sending}
             onNewSpace={() => setNewSpace(true)}
+            onMove={moveSessions}
             onChanged={refresh}
             onError={setSideError}
           />
@@ -563,7 +577,7 @@ function Shell({ route }: { route: Route }) {
                 spaces={spaces}
               />
             ) : route.page === "space" ? (
-              <SpacePage id={route.id} part={route.part} projects={projects} sessions={sessions} onChanged={refresh} />
+              <SpacePage id={route.id} part={route.part} projects={projects} sessions={sessions} onMove={moveSessions} onChanged={refresh} />
             ) : route.page === "recording" ? (
               <RecordingPage
                 spaces={spaces}

@@ -2573,6 +2573,15 @@ a.cl-iconbtn {
   animation: cl-update-card-in 400ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
+/* Above the player bar (61 px), never over its speeds; after the other card, not on it. */
+body:has(.cl-player) .cl-update-card {
+  bottom: 88px;
+}
+
+body:has(.cl-voices-offer) .cl-update-card {
+  display: none;
+}
+
 @keyframes cl-update-card-in {
   from {
     opacity: 0;

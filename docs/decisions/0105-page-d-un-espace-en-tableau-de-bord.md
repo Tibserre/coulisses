@@ -15,7 +15,7 @@ La page d'un espace était une longue fiche : personnes, glossaire, résumé pro
 
 ## Conséquences
 - Les « Mots proposés » des maquettes attendent une décision (questions ouvertes, G1) : leur place reste vide jusque-là. La lecture des fichiers Excel, accordée par l'utilisateur le même jour, est faite par le service.
-- La tuile « Voix reconnues » montre l'interrupteur et une pastille « Bêta » (demande de l'utilisateur, 2026-12-15) ; les visages des voix connues viendront avec l'écran des voix reconnues (ADR 0103).
+- La tuile « Voix reconnues » montre l'interrupteur et une pastille « Bêta » (demande de l'utilisateur, 2026-12-15) ; allumée, elle montre aussi les visages des personnes dont la voix est connue (ADR 0103), et un signe quand une séance n'a pas pu être lue.
 
 ## Alternatives écartées
 - Garder la fiche, en la découpant en onglets : on cherche dans quel onglet est un réglage.

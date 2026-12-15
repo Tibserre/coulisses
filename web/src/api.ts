@@ -861,6 +861,12 @@ export interface Speaker {
   proposal?: VoiceProposal | null;
 }
 
+/** The people whose voice a space knows (ADR 0057), and the sessions it could not read. */
+export interface KnownVoices {
+  people: number[];
+  problems: string[];
+}
+
 export interface VoiceProposal {
   person_id: number;
   name: string;
@@ -1408,6 +1414,8 @@ export const api = {
       >
     > & { voice_recognition_offered?: true },
   ) => send<Space>("PATCH", `/api/espaces/${id}`, changes),
+  knownVoices: (spaceId: number) =>
+    getJson<KnownVoices>(`/api/espaces/${spaceId}/voix-connues`),
   people: (spaceId: number) =>
     getJson<Person[]>(`/api/espaces/${spaceId}/personnes`),
   addPerson: (

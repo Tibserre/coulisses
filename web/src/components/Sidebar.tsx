@@ -27,6 +27,7 @@ import {
 } from "../library.ts";
 import { Face } from "./AttendeesSheet.tsx";
 import { SessionMenu } from "./SessionMenu.tsx";
+import type { MoveSessions } from "../useMoveSessions.tsx";
 
 const FOLDED_KEY = "coulisses.repli";
 const DRAG_TYPE = "application/x-coulisses-seance";
@@ -56,6 +57,7 @@ export function Sidebar({
   onImport,
   sending = null,
   onNewSpace,
+  onMove,
   onChanged,
   onError,
 }: {
@@ -75,6 +77,7 @@ export function Sidebar({
   /** « Importer un fichier… »: the Finder's window; the file is sent there at once. */
   onImport: (spaceId: number, projectId: number | null) => void;
   onNewSpace: () => void;
+  onMove: MoveSessions;
   onChanged: () => Promise<void>;
   onError: (message: string) => void;
 }) {
@@ -110,7 +113,7 @@ export function Sidebar({
     const { id, space } = JSON.parse(raw) as { id: string; space: number };
     if (space !== spaceId)
       return onError("Une séance reste dans son espace : on la range dans un de ses projets.");
-    void act(() => api.setSessionProject(id, projectId));
+    void act(() => onMove([id], projectId));
   };
 
   const space = node?.space ?? null;
@@ -167,6 +170,7 @@ export function Sidebar({
                 recordingId={recordingId}
                 currentId={current.sessionId}
                 act={act}
+                onMove={onMove}
                 onError={onError}
               />
             ))}
@@ -184,6 +188,7 @@ export function Sidebar({
                   recordingId={recordingId}
                   currentId={current.sessionId}
                   act={act}
+                  onMove={onMove}
                   onError={onError}
                 />
               </Group>
@@ -526,6 +531,7 @@ function ProjectGroup({
   recordingId,
   currentId,
   act,
+  onMove,
   onError,
 }: {
   node: ProjectNode;
@@ -539,6 +545,7 @@ function ProjectGroup({
   recordingId: string | null;
   currentId: string | null;
   act: (action: () => Promise<unknown>) => Promise<void>;
+  onMove: MoveSessions;
   onError: (message: string) => void;
 }) {
   const key = `p:${node.project.id}`;
@@ -566,6 +573,7 @@ function ProjectGroup({
         recordingId={recordingId}
         currentId={currentId}
         act={act}
+        onMove={onMove}
         onError={onError}
       />
     </Group>
@@ -582,6 +590,7 @@ function SessionRows({
   recordingId,
   currentId,
   act,
+  onMove,
   onError,
 }: {
   sessions: Session[];
@@ -589,6 +598,7 @@ function SessionRows({
   recordingId: string | null;
   currentId: string | null;
   act: (action: () => Promise<unknown>) => Promise<void>;
+  onMove: MoveSessions;
   onError: (message: string) => void;
 }) {
   const [all, setAll] = useState(false);
@@ -605,6 +615,7 @@ function SessionRows({
           recordingId={recordingId}
           currentId={currentId}
           act={act}
+          onMove={onMove}
           onError={onError}
         />
       ))}
@@ -634,6 +645,7 @@ function SessionRow({
   recordingId,
   currentId,
   act,
+  onMove,
   onError,
 }: {
   session: Session;
@@ -641,6 +653,7 @@ function SessionRow({
   recordingId: string | null;
   currentId: string | null;
   act: (action: () => Promise<unknown>) => Promise<void>;
+  onMove: MoveSessions;
   onError: (message: string) => void;
 }) {
   const dot = sessionDot(session, recordingId, session.id);
@@ -679,7 +692,7 @@ function SessionRow({
                       label: "Ranger dans un projet",
                       items: others.map(([id, label]) => ({
                         label,
-                        onClick: () => void act(() => api.setSessionProject(session.id, id)),
+                        onClick: () => void act(() => onMove([session.id], id)),
                       })),
                     },
                   ]

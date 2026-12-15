@@ -280,3 +280,28 @@ export function nameMatches(name: string, typed: string): boolean {
   const bare = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().trim();
   return bare(name).includes(bare(typed));
 }
+
+/** Where sessions about to move come from: per project they leave (null: « Sans projet »),
+ *  the ones to put back there. Those already in place are left out. */
+export function moveBack(
+  sessions: readonly Session[],
+  ids: readonly string[],
+  to: number | null,
+): [number | null, string[]][] {
+  const from = new Map<number | null, string[]>();
+  for (const s of sessions)
+    if (ids.includes(s.id) && s.project_id !== to)
+      from.set(s.project_id, [...(from.get(s.project_id) ?? []), s.id]);
+  return [...from];
+}
+
+/** « 2 séances rangées dans « Tournée » ». */
+export function movedText(count: number, project: string | null): string {
+  return `${count === 1 ? "Séance rangée" : `${count} séances rangées`} dans «\u00a0${project ?? "Sans projet"}\u00a0»`;
+}
+
+/** The sessions whose voices could not be read to recognise people, said; null when none. */
+export function unreadVoices(problems: string[]): string | null {
+  if (!problems.length) return null;
+  return `Coulisses n'a pas pu lire les voix de ${[...new Set(problems)].join(", ")} pour les reconnaître. Un fichier a-t-il été modifié ou supprimé dans le Finder ?`;
+}
