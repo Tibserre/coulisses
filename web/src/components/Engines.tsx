@@ -9,7 +9,7 @@ import { Skeleton } from "@astryxdesign/core/Skeleton";
 import { Text } from "@astryxdesign/core/Text";
 import { Check } from "lucide-react";
 import { api, type Engine, type ModelAction, type ModelsView } from "../api.ts";
-import { engineChoice, hourTime, included, installedEngines, weaker } from "../engines.ts";
+import { engineChoice, hourTime, included, installedEngines, lower, weaker } from "../engines.ts";
 import { gigabytes } from "../models.ts";
 import { lineState, type ProgressLine } from "../onboarding.ts";
 import { onStepsChanged, stepsChanged } from "../steps.ts";
@@ -27,7 +27,7 @@ function changed() {
   stale = true;
 }
 
-function read(): Promise<Engine[]> {
+export function readEngines(): Promise<Engine[]> {
   reading ??= (async () => {
     for (;;) {
       const asked = version;
@@ -54,7 +54,7 @@ export function useEngines(onError: (message: string) => void) {
     setEngines((last = next));
   }, []);
   const reload = useCallback(
-    () => read().then(setEngines, (e: Error) => onError(e.message)),
+    () => readEngines().then(setEngines, (e: Error) => onError(e.message)),
     [onError],
   );
   useEffect(() => {
@@ -65,8 +65,6 @@ export function useEngines(onError: (message: string) => void) {
   }, [reload]);
   return { engines, keep, reload };
 }
-
-const lower = (text: string) => text.toLocaleLowerCase("fr");
 
 /** The engines on this Mac, each with its time, floating under what opens it: for one
  *  session only, until its processing starts. */
@@ -190,7 +188,14 @@ export function EngineCards({
 
 /** « Moteur », first in Réglages › Transcription: the one by default when there is a
  *  choice, then a card each. The included one cannot be removed. */
-export function EnginesSection({ onError }: { onError: (message: string | null) => void }) {
+export function EnginesSection({
+  onError,
+  onUpdate,
+}: {
+  onError: (message: string | null) => void;
+  /** Opens the update's window; absent while nothing is to update. */
+  onUpdate?: () => void;
+}) {
   const { engines, keep, reload } = useEngines(onError);
   const [actions, setActions] = useState<ModelAction[]>([]);
   const [working, setWorking] = useState(false);
@@ -246,10 +251,10 @@ export function EnginesSection({ onError }: { onError: (message: string | null) 
   const install = (engine: Engine) =>
     void act(async () => {
       const { to_replace } = await api.installEngine(engine.profile);
-      if (to_replace.length)
-        throw new Error(
-          "Un modèle de ce moteur est abîmé ou d'une ancienne version : supprimez-le plus bas, puis installez à nouveau.",
-        );
+      // Damaged: useless as it is, so downloaded again. One of an old revision still serves
+      // the other engine, whose own update renews it.
+      const damaged = engine.missing.flatMap((p) => (p.code === "model_altered" ? (p.model ?? []) : []));
+      for (const key of to_replace.filter((k) => damaged.includes(k))) await api.replaceModel(key);
     }, onError);
 
   const here = installedEngines(engines ?? []);
@@ -284,25 +289,31 @@ export function EnginesSection({ onError }: { onError: (message: string | null) 
       {engines === null ? (
         <Skeleton width="100%" height={76} radius={2} />
       ) : (
-        <div className="cl-langcards">
+        <div className="cl-langcards" data-engines>
           {engines.map((e) => {
             const line: ProgressLine = {
               key: e.profile,
               label: e.label,
-              models: e.missing.flatMap((p) => p.model ?? []),
+              models: [...e.missing.flatMap((p) => p.model ?? []), ...e.outdated],
               environments: e.missing.flatMap((p) => p.environment ?? []),
             };
             const state = lineState(line, { readiness: { missing: e.missing } }, actions);
             const toInstall = e.state === "to_install";
+            const toUpdate = e.state === "update";
+            const damaged = toInstall && e.missing.some((p) => p.code === "model_altered");
             return (
-              <div key={e.profile} className="cl-langcard" data-todo={toInstall || undefined}>
+              <div key={e.profile} className="cl-langcard" data-todo={toInstall || undefined} data-update={toUpdate || undefined}>
                 <div className="cl-langcard__line">
                   <Text weight="medium">{e.label}</Text>
-                  <Text type="supporting">
-                    {included(e, engines) ? "Inclus" : gigabytes(e.own_bytes)}
-                  </Text>
+                  {toUpdate ? (
+                    <span className="cl-langcard__tag">Mise à jour à faire</span>
+                  ) : (
+                    <Text type="supporting">
+                      {included(e, engines) ? "Inclus" : gigabytes(e.own_bytes)}
+                    </Text>
+                  )}
                 </div>
-                {toInstall && state.kind === "running" ? (
+                {(toInstall || toUpdate) && state.kind === "running" ? (
                   <div className="cl-langcard__progress">
                     <ProgressBar
                       label="Téléchargement"
@@ -313,8 +324,18 @@ export function EnginesSection({ onError }: { onError: (message: string | null) 
                   </div>
                 ) : (
                   <div className="cl-langcard__spaces">
-                    <Text type="supporting">{hourTime(e)} par heure</Text>
-                    {toInstall ? (
+                    {toUpdate && !e.ready ? (
+                      <span className="cl-langcard__wait">Les séances attendent</span>
+                    ) : (
+                      <Text type="supporting">{hourTime(e)} par heure</Text>
+                    )}
+                    {toUpdate ? (
+                      onUpdate && (
+                        <button type="button" className="cl-langcard__go" onClick={onUpdate}>
+                          Mettre à jour
+                        </button>
+                      )
+                    ) : toInstall ? (
                       <button
                         type="button"
                         className="cl-linkbtn cl-langcard__act"
@@ -322,7 +343,7 @@ export function EnginesSection({ onError }: { onError: (message: string | null) 
                         disabled={working}
                         onClick={() => install(e)}
                       >
-                        {state.kind === "failed" ? "Réessayer" : "Installer"}
+                        {state.kind === "failed" ? "Réessayer" : damaged ? "Réparer" : "Installer"}
                       </button>
                     ) : (
                       e.removable &&
@@ -342,7 +363,12 @@ export function EnginesSection({ onError }: { onError: (message: string | null) 
                     )}
                   </div>
                 )}
-                {toInstall && state.kind === "failed" && (
+                {damaged && state.kind === "waiting" && (
+                  <Text type="supporting" color="primary">
+                    Un élément est abîmé : il est supprimé, puis téléchargé de nouveau.
+                  </Text>
+                )}
+                {(toInstall || toUpdate) && state.kind === "failed" && (
                   <Text type="supporting" color="primary">
                     {state.error}
                   </Text>

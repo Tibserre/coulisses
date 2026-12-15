@@ -1,10 +1,12 @@
 import {
   api,
   type CatalogModel,
+  type Engine,
   type ModelAction,
   type ModelsView,
   type StageName,
 } from "./api.ts";
+import { engineName, enginesToUpdate, installedEngines } from "./engines.ts";
 import { environmentBytes, gigabytes, missingEnvironments } from "./models.ts";
 import type { PieceKind } from "./onboarding.ts";
 import { LABELS, WHAT } from "./components/pieceWords.ts";
@@ -15,6 +17,8 @@ import { LABELS, WHAT } from "./components/pieceWords.ts";
  *  it speaks to people, not to engineers. Made from the models' view alone: nothing here
  *  names a model or a version (P6). */
 export type ChoiceKind =
+  /** Update the engine: what it lacks downloaded, what is of an old revision renewed. */
+  | "update"
   /** Download the new model, then remove the old one once the new one is there. */
   | "replace"
   /** The new one is there: remove the old one. */
@@ -55,7 +59,7 @@ export interface Gain {
 export interface ChoiceNotice {
   /** Stable while the update is the same: what « keep » keeps. */
   id: string;
-  kind: "replacement" | "cleanup";
+  kind: "engine" | "replacement" | "cleanup";
   title: string;
   /** What it is about, in one sentence. */
   explanation: string;
@@ -74,6 +78,8 @@ export interface ChoiceNotice {
   install: string[];
   remove: string[];
   removeEnvironments: string[];
+  /** Models removed first, then downloaded again: damaged, or of an old revision. */
+  renew: string[];
 }
 
 /** What the processing lacks on this Mac (ADR 0079): the onboarding at the first launch,
@@ -162,6 +168,7 @@ function replacements(view: ModelsView, lacking: Set<string>): ChoiceNotice[] {
       install: [],
       remove: [old.key],
       removeEnvironments: [],
+      renew: [],
     };
     if (lacking.has(by)) {
       notices.push({
@@ -204,9 +211,15 @@ function replacements(view: ModelsView, lacking: Set<string>): ChoiceNotice[] {
   return notices;
 }
 
-function installation(view: ModelsView, keys: string[]): InstallNotice | null {
+function installation(
+  view: ModelsView,
+  keys: string[],
+  brought: Set<string>,
+): InstallNotice | null {
   const { catalog, inventory, readiness } = view;
-  const environments = missingEnvironments(readiness, inventory);
+  const environments = missingEnvironments(readiness, inventory).filter(
+    ([name]) => !brought.has(name),
+  );
   if (!keys.length && !environments.length) return null;
   // Nothing on this Mac yet but what the app ships and installs itself (a bundled model,
   // engine v1.15.0): still the first launch.
@@ -261,24 +274,142 @@ function cleanup(view: ModelsView): ChoiceNotice | null {
     install: [],
     remove: [],
     removeEnvironments: old.map((e) => e.path),
+    renew: [],
   };
 }
 
-/** Every update the engine's state asks about, in order: replaced models, what the
- *  processing lacks besides, what an older engine left. */
-export function updateNotices(view: ModelsView): UpdateNotice[] {
+/** The engine to update (ADR 0100), both in one update since they share pieces: each piece
+ *  counted once. What it replaces goes once the new one is there; what is of an old revision
+ *  goes first, and the window says what that risks. */
+function engineUpdate(view: ModelsView, engines: Engine[]): ChoiceNotice | null {
+  const todo = enginesToUpdate(engines);
+  if (!todo.length) return null;
+  const { catalog, inventory } = view;
+  const pieces = todo.flatMap((e) => e.missing);
+  const altered = pieces.flatMap((p) => (p.code === "model_altered" ? (p.model ?? []) : []));
+  const unique = (keys: string[]) => [...new Set(keys)];
+  const renew = unique([...todo.flatMap((e) => e.outdated), ...altered]);
+  const download = unique(
+    pieces.flatMap((p) => (p.code === "model_missing" ? (p.model ?? []) : [])),
+  );
+  const install = unique(pieces.flatMap((p) => p.environment ?? []));
+  const catalogued = (key: string) => catalog.models.find((m) => m.key === key);
+  const replaced = inventory.models.filter((m) => m.replaced_by && download.includes(m.replaced_by));
+  const old = inventory.models.filter((m) => replaced.includes(m) || renew.includes(m.key));
+  const announced = [...download, ...renew, ...install].map(
+    (name) =>
+      pieces.find((p) => (p.model ?? p.environment) === name)?.announced_bytes ??
+      catalogued(name)?.announced_bytes ??
+      null,
+  );
+  const bytes = announced.reduce<number>((sum, size) => sum + (size ?? 0), 0);
+  const about = announced.includes(null) ? "plus de " : install.length ? "environ " : "";
+  const stages = unique([...download, ...renew].map((key) => catalogued(key)?.stage ?? ""));
+  const piece =
+    (stages.length === 1 && !install.length && PIECE_OF[stages[0] as StageName]) || "tools";
+  const was = replaced.length === 1 && old.length === 1 ? catalogued(replaced[0].key) : undefined;
+  const gains = replacementGains(was, was && catalogued(replaced[0].replaced_by!));
+  const here = installedEngines(engines);
+  const blocked = todo.filter((e) => !e.ready);
+  return {
+    id: `moteur:${[...download, ...renew, ...install].sort().join(",")}`,
+    kind: "engine",
+    title: `Mettre à jour le ${engineName(todo, engines)}`,
+    explanation:
+      blocked.length === 0
+        ? ""
+        : here.every((e) => !e.ready)
+          ? "Sans cette mise à jour, les séances ne sont plus traitées."
+          : `Sans cette mise à jour, le ${engineName(blocked, engines)} ne traite plus de séance.`,
+    tiles: [
+      ...(old.length
+        ? [
+            {
+              key: "old",
+              role: "old" as const,
+              piece,
+              name: "Actuel",
+              what: renew.length ? "Supprimé d'abord" : "Supprimé ensuite",
+              bytes: old.reduce((sum, m) => sum + m.size_bytes, 0),
+            },
+          ]
+        : []),
+      {
+        key: "new",
+        role: "new" as const,
+        piece,
+        name: "Nouveau",
+        what: WHAT[piece],
+        bytes: announced.includes(null) ? null : bytes,
+      },
+    ],
+    gains,
+    note: renew.length
+      ? "L'actuel est supprimé d'abord : si le téléchargement échoue, les séances attendent que vous le relanciez."
+      : was && !gains.length
+        ? was.replacement_note || null
+        : null,
+    evidence: was?.replacement_evidence ?? null,
+    choices: [
+      {
+        kind: "update",
+        label: bytes ? `Mettre à jour · ${about}${gigabytes(bytes)}` : "Mettre à jour",
+        recommended: true,
+      },
+      { kind: "later", label: "Plus tard", recommended: false },
+    ],
+    download,
+    install,
+    remove: replaced.map((m) => m.key),
+    removeEnvironments: [],
+    renew,
+  };
+}
+
+/** Where the engine's update being done stands, from what is asked again (`notices`), what
+ *  ran, and the old models still to remove (`clearing`). `again`: nothing runs and something
+ *  was never asked or refused, back to the choices. `settling`: all fetched, the engine is
+ *  read again or the old model goes. */
+export type EngineStep = "running" | "stopped" | "again" | "settling" | "done";
+
+export function engineStep(
+  update: ChoiceNotice,
+  notices: UpdateNotice[],
+  actions: readonly Pick<ModelAction, "kind" | "name" | "state">[],
+  clearing: readonly string[],
+): EngineStep {
+  const states = [
+    ...[...update.download, ...update.renew].map((name) => ["model", name] as const),
+    ...update.install.map((name) => ["environment", name] as const),
+  ].map(([kind, name]) => actions.find((a) => a.kind === kind && a.name === name)?.state);
+  if (states.includes("running")) return "running";
+  if (states.some((s) => s === "failed" || s === "cancelled")) return "stopped";
+  if (update.remove.some((key) => clearing.includes(key))) return "settling";
+  if (!notices.some((n) => n.kind === "engine")) return "done";
+  return states.every((s) => s === "done") ? "settling" : "again";
+}
+
+/** Every update the engine's state asks about, in order: the engine to update, replaced
+ *  models, what the processing lacks besides, what an older engine left. */
+export function updateNotices(view: ModelsView, engines: Engine[] = []): UpdateNotice[] {
+  const engine = engineUpdate(view, engines);
+  const brought = new Set(engine ? [...engine.download, ...engine.install] : []);
   const lacking = new Set(
     view.readiness.missing
       .filter((p) => p.code === "model_missing" && p.model)
       .map((p) => p.model!),
   );
-  const replacing = replacements(view, lacking);
-  const covered = new Set(replacing.flatMap((n) => n.download));
+  const replacing = replacements(view, lacking).filter(
+    (n) => !n.download.some((key) => brought.has(key)),
+  );
+  const covered = new Set([...brought, ...replacing.flatMap((n) => n.download)]);
   return [
+    engine,
     ...replacing,
     installation(
       view,
       [...lacking].filter((key) => !covered.has(key)),
+      brought,
     ),
     cleanup(view),
   ].filter((n): n is UpdateNotice => n !== null);

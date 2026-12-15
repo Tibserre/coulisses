@@ -199,6 +199,29 @@ function ProcessingTime({
   );
 }
 
+/** The same page before anything can start (ADR 0100): what it waits for in place of the
+ *  time, the three steps to come, one way out. */
+function UpdateWait({ onUpdate }: { onUpdate: () => void }) {
+  return (
+    <div className="cl-time" data-waiting>
+      <div className="cl-time__big" data-words role="status">
+        <div className="cl-time__layer" data-words>
+          <span className="cl-time__label">Cette séance attend</span>{" "}
+          <span className="cl-time__number">la mise à jour du moteur</span>
+        </div>
+      </div>
+      <div className="cl-time__steps">
+        <Step name="Le texte" state="todo" />
+        <Step name="Les voix" state="todo" />
+        <Step name="Qui a dit quoi" state="todo" />
+      </div>
+      <div className="cl-time__update">
+        <Button label="Mettre à jour le moteur" variant="primary" onClick={onUpdate} />
+      </div>
+    </div>
+  );
+}
+
 /** A rerun under way (ADR 0066, 0096): the time in big, above the version shown, which
  *  stays until the new one is complete. */
 export function RerunRunning({
@@ -226,10 +249,13 @@ export function ProcessingOutline({
   detail,
   stopProblem = null,
   onStop,
+  onUpdateEngine,
 }: {
   detail: SessionDetail;
   stopProblem?: string | null;
   onStop: () => void;
+  /** It waits for its engine's update: opens its window. */
+  onUpdateEngine?: () => void;
 }) {
   const [outline, setOutline] = useState<Preview | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -285,7 +311,11 @@ export function ProcessingOutline({
       className="cl-outline"
       aria-label="La séance en cours de traitement"
     >
-      <ProcessingTime detail={detail} stopProblem={stopProblem} onStop={onStop} />
+      {onUpdateEngine ? (
+        <UpdateWait onUpdate={onUpdateEngine} />
+      ) : (
+        <ProcessingTime detail={detail} stopProblem={stopProblem} onStop={onStop} />
+      )}
       {error && (
         <Text type="supporting">L'aperçu n'a pas pu être lu : {error}</Text>
       )}

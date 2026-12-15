@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Engine, MissingPiece, ModelsView } from "./api.ts";
-import { engineChoice, engineOf, hourTime, included, installedEngines, viewFor, weaker } from "./engines.ts";
+import { engineCardDue, engineChoice, engineName, engineOf, hourTime, included, installedEngines, viewFor, waitsForUpdate, weaker } from "./engines.ts";
 
 const engine = (profile: string, more: Partial<Engine> = {}): Engine => ({
   profile,
@@ -13,6 +13,8 @@ const engine = (profile: string, more: Partial<Engine> = {}): Engine => ({
   ready: true,
   missing: [],
   download_bytes: 0,
+  outdated: [],
+  replaced: [],
   own_bytes: 1,
   removable: true,
   ...more,
@@ -59,4 +61,42 @@ test("the models' view takes what the chosen engine lacks", () => {
   assert.deepEqual(viewFor(view, [piece]).readiness.missing, [piece]);
   assert.equal(viewFor(view, [piece]).readiness.ready, false);
   assert.equal(viewFor(view, []).readiness.ready, true);
+});
+
+test("a session waits for its engine's update, not for its language alone", () => {
+  const lacking = [{ code: "model_missing", model: "new", environment: null }] as MissingPiece[];
+  const stuck = engine("a", { default: true, state: "update", ready: false, missing: lacking });
+  const wait = (model: string) => ({
+    reason: "model_missing" as const,
+    language: "fr",
+    label: null,
+    missing_models: [model],
+    download_bytes: 0,
+    missing_environments: [],
+    altered_models: [],
+  });
+  const session = { profile: null, job_state: "queued" as const, processing_starts_at: null, processing_waits_for: wait("new") };
+  assert.equal(waitsForUpdate([stuck, b], session), true);
+  assert.equal(waitsForUpdate([stuck, b], { ...session, processing_waits_for: wait("english") }), false);
+  assert.equal(waitsForUpdate([stuck, b], { ...session, profile: "b" }), false);
+  // It still processes: nothing waits.
+  assert.equal(waitsForUpdate([{ ...stuck, ready: true }, b], session), false);
+  // In the two minutes after an import, before it waits for anything.
+  const imported = { ...session, processing_waits_for: null };
+  assert.equal(waitsForUpdate([stuck, b], { ...imported, processing_starts_at: "2026-12-15T10:00:00Z" }), true);
+  assert.equal(waitsForUpdate([stuck, b], imported), false);
+});
+
+test("the card comes back the next day, or when one more session waits", () => {
+  assert.equal(engineCardDue(null, "2026-12-15", 0), true);
+  const aside = { day: "2026-12-15", waiting: 1 };
+  assert.equal(engineCardDue(aside, "2026-12-15", 1), false);
+  assert.equal(engineCardDue(aside, "2026-12-15", 2), true);
+  assert.equal(engineCardDue(aside, "2026-12-16", 0), true);
+});
+
+test("the engine is named only when it is one of two", () => {
+  assert.equal(engineName([a], [a, b]), "moteur a");
+  assert.equal(engineName([a, b], [a, b]), "moteur");
+  assert.equal(engineName([a], [a]), "moteur");
 });

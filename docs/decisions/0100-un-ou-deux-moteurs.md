@@ -80,6 +80,13 @@ Accord de l'utilisateur (« Oui, précise-le »). « Un moteur à mettre à jour
 
 **Remplacer un modèle abîmé ou d'une ancienne révision** le supprime d'abord, puis le télécharge aussitôt, sur un seul geste de l'utilisateur : le moteur ne garde pas les deux. Si le téléchargement échoue, les séances attendent qu'il soit relancé, et l'écran le dit avant.
 
+## Précisé le 2026-12-15 : comment elle se dit
+Planches validées par l'utilisateur le 2026-12-15 (page « 9 · Les moteurs » de la toile). Elles remplacent le rythme en trois niveaux prévu le 2026-12-14 (« une carte une fois par version, puis une fenêtre au-delà de 7 jours ») :
+- la pastille tout le temps, la carte une fois par jour et dès qu'une séance de plus attend, la fenêtre à chaque lancement ;
+- une seule mise à jour pour les deux moteurs, puisqu'ils partagent des pièces : sa taille compte chaque pièce une fois ;
+- un nouveau modèle se télécharge avant que l'ancien parte ; un modèle abîmé ou d'une ancienne révision part d'abord, et la fenêtre dit ce que cela risque avant le clic ;
+- ce qu'écarte la carte (le jour, le nombre de séances) est retenu par l'interface, pas dans `app_setting` : le perdre ne fait que la remontrer.
+
 ## Conséquences
 - Le service ne tient plus un seul profil fixé au démarrage. `EngineModels`, les langues, la file des tâches, le connecteur, les versions et l'export des temps raisonnent par profil.
 - Une migration (0017) : `session.profile`, accordée.

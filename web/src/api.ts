@@ -63,6 +63,10 @@ export interface Engine {
   missing: MissingPiece[];
   /** What it lacks, as announced. */
   download_bytes: number;
+  /** Models of an old revision: still used, removed then downloaded again by an update. */
+  outdated: string[];
+  /** What an update leaves unused on this Mac. */
+  replaced: { name: string; size_bytes: number | null }[];
   /** What it takes, or would take, beyond the other engine. */
   own_bytes: number;
   removable: boolean;
@@ -1286,6 +1290,9 @@ export const api = {
   modelActions: () => getJson<ModelAction[]>("/api/moteur/telechargements"),
   downloadModel: (key: string) =>
     send<ModelAction>("POST", `/api/moteur/modeles/${encodeURIComponent(key)}/telecharger`),
+  /** A model damaged or of an old revision: removed, then downloaded at once. */
+  replaceModel: (key: string) =>
+    send<ModelAction>("POST", `/api/moteur/modeles/${encodeURIComponent(key)}/remplacer`),
   installEnvironment: (name: string) =>
     send<ModelAction>("POST", `/api/moteur/environnements/${encodeURIComponent(name)}/installer`),
   cancelModelAction: (kind: ModelAction["kind"], name: string) =>
@@ -1361,7 +1368,7 @@ export const api = {
   setSessionLanguage: (id: string, language: string) =>
     send<Session>("PUT", `${sessionPath(id)}/langue`, { langue: language }),
   engines: () => getJson<Engine[]>("/api/moteurs"),
-  /** `to_replace`: damaged models, to remove first. */
+  /** `to_replace`: damaged or old models, which only `replaceModel` renews. */
   installEngine: (profile: string) =>
     send<{ started: ModelAction[]; to_replace: string[] }>(
       "POST",

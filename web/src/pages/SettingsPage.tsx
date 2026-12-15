@@ -62,6 +62,7 @@ export function SettingsPage({
   part: asked = null,
   stepsLeft = 0,
   onReplace,
+  onUpdateEngine,
 }: {
   info: AppInfo | null;
   /** The tab asked in the address. */
@@ -70,6 +71,8 @@ export function SettingsPage({
   stepsLeft?: number;
   /** Opens the window that replaces an old model by the new one (ADR 0049), when it has one. */
   onReplace?: () => void;
+  /** Opens the window that updates the engine (ADR 0100), while one is to update. */
+  onUpdateEngine?: () => void;
 }) {
   const dev = useDevMode();
   const [part, setPart] = useState<Part>(() => partOf(asked));
@@ -294,7 +297,7 @@ export function SettingsPage({
 
         {part === "transcription" && (
           <>
-            <EnginesSection onError={setError} />
+            <EnginesSection onError={setError} onUpdate={onUpdateEngine} />
             <ModelsSection
               onReplace={onReplace}
               onOpenFolder={() => void act(() => api.openFolder("modeles"))}

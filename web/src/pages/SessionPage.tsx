@@ -67,7 +67,7 @@ import {
 } from "../components/ProcessingOutline.tsx";
 import { StageList } from "../components/StageList.tsx";
 import { useEngines } from "../components/Engines.tsx";
-import { engineOf } from "../engines.ts";
+import { engineOf, waitsForUpdate } from "../engines.ts";
 import { SessionChips } from "../components/RecordingContext.tsx";
 import { AttendeesAsk } from "../components/AttendeesAsk.tsx";
 import {
@@ -143,8 +143,11 @@ export function SessionPage({
   tab: initialTab = null,
   projects = [],
   spaces = [],
+  onUpdateEngine,
 }: {
   id: string;
+  /** Opens the window that updates the engine (ADR 0100). */
+  onUpdateEngine: () => void;
   /** For the space's settings (« Jeu et personnages », ADR 0091). */
   spaces?: Space[];
   /** A measured time to open at (a search hit). */
@@ -1385,6 +1388,7 @@ export function SessionPage({
               onSessionChanged={sessionChanged}
               onDownload={setToDownload}
               onLanguagesChanged={() => void reloadLanguages()}
+              onUpdateEngine={onUpdateEngine}
             />
           )}
           {detail && model && view && session && (
@@ -1830,8 +1834,10 @@ function ProcessingPanel({
   onSessionChanged,
   onDownload,
   onLanguagesChanged,
+  onUpdateEngine,
 }: {
   detail: SessionDetail;
+  onUpdateEngine: () => void;
   /** Just processed here, its review being read: the processing stays until it is. */
   finishing: boolean;
   people: Person[];
@@ -1882,6 +1888,9 @@ function ProcessingPanel({
     engineOf(engines ?? [], session)?.state === "to_install"
       ? engines?.find((e) => e.ready)
       : undefined;
+  // Its engine no longer processes until it is updated: the page is that, and who was there
+  // is asked after.
+  const updating = running && waitsForUpdate(engines ?? [], session);
   const turning =
     running && !session.processing_waits_for && !session.processing_starts_at;
   const attributed = detail.stages.some(
@@ -1945,7 +1954,7 @@ function ProcessingPanel({
       {!gone && session.job_state === null && (
         <NotProcessed detail={detail} onProcess={onProcess} />
       )}
-      {running && session.processing_starts_at && (
+      {running && !updating && session.processing_starts_at && (
         <AttendeesAsk
           session={session}
           people={people}
@@ -1966,7 +1975,7 @@ function ProcessingPanel({
           />
         </AttendeesAsk>
       )}
-      {running && session.processing_waits_for && (
+      {running && !updating && session.processing_waits_for && (
         <LanguageWait
           session={session}
           wait={session.processing_waits_for}
@@ -1987,6 +1996,9 @@ function ProcessingPanel({
             }
           />
         </div>
+      )}
+      {updating && (
+        <ProcessingOutline detail={detail} onStop={onAskStop} onUpdateEngine={onUpdateEngine} />
       )}
       {turning && (
         // Waiting for what this Mac lacks, or for who was there: the page is that, nothing

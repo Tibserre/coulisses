@@ -24,6 +24,8 @@ import {
 } from "./components/UpdateNotices.tsx";
 import { SearchBox } from "./components/SearchBox.tsx";
 import { Sidebar } from "./components/Sidebar.tsx";
+import { engineName, enginesToUpdate, useEngineCard, waitsForUpdate } from "./engines.ts";
+import { stepsChanged } from "./steps.ts";
 import { appUpdates, useUpdateCard, useUpdateReady } from "./appBridge.ts";
 import {
   IMPORT_ACCEPT,
@@ -144,10 +146,44 @@ function Shell({ route }: { route: Route }) {
   const waiting = useUpdateReady();
   const updateReady = waiting.ready && info !== null && !recording?.session_id;
   const updateCard = useUpdateCard(updateReady, waiting.version);
-  const closeUpdates = useCallback(() => {
+  // The engine to update (ADR 0100): one pill and one card at a time, the app's first; never
+  // over a recording nor a processing.
+  const engineUpdate = updates.notices.find((n) => n.kind === "engine");
+  const enginesDue = enginesToUpdate(updates.engines);
+  const waitingUpdate = (sessions ?? []).filter((s) => waitsForUpdate(updates.engines, s)).length;
+  const engineOffered =
+    engineUpdate !== undefined &&
+    info !== null &&
+    !recording?.session_id &&
+    !(sessions ?? []).some((s) => s.job_state === "running");
+  const enginePill = engineOffered && !updateReady;
+  const engineCard = useEngineCard(sessions && updates.engines.length ? waitingUpdate : null);
+  const openEngineUpdate = () => {
+    if (engineUpdate) return updates.openOn(engineUpdate.id);
+    // The models not read at launch: read now, the window opens on them.
+    setSideError(null);
+    void api.engineModels().then(
+      (next) => {
+        stepsChanged(next);
+        updates.setOpen(true);
+      },
+      (e: Error) => setSideError(`La mise à jour du moteur n'a pas pu être lue : ${e.message}`),
+    );
+  };
+  // Under way, followed in its window: nothing to push.
+  const engineUnderWay =
+    engineUpdate?.kind === "engine" &&
+    updates.actions.some(
+      (a) =>
+        a.state === "running" &&
+        [...engineUpdate.download, ...engineUpdate.renew, ...engineUpdate.install].includes(a.name),
+    );
+  const closeUpdates = () => {
     updates.setOpen(false);
     updates.clearAsked();
-  }, [updates.setOpen, updates.clearAsked]);
+    // « Plus tard » in the window is also the card's.
+    if (engineUpdate) engineCard.setAside();
+  };
   const [newSpace, setNewSpace] = useState(false);
 
   const refresh = useCallback(async () => {
@@ -464,6 +500,12 @@ function Shell({ route }: { route: Route }) {
             Mise à jour
           </button>
         )}
+        {enginePill && (
+          <button type="button" className="cl-topbar__update" onClick={openEngineUpdate}>
+            <CircleArrowUp size={16} strokeWidth={1.75} aria-hidden />
+            Moteur à mettre à jour
+          </button>
+        )}
         {/* Neutral while recording: the gesture takes back to it, Stop is the one to see. */}
         <Button
           variant={recording ? "secondary" : "primary"}
@@ -483,7 +525,8 @@ function Shell({ route }: { route: Route }) {
               window.location.hash = `#/espaces/${id}`;
             }}
             recordingId={recording?.session_id ?? null}
-            stepsLeft={updates.notices.length}
+            // The pill says the engine's: no dot for it as well.
+            stepsLeft={updates.notices.length - (enginePill ? 1 : 0)}
             current={{
               sessionId:
                 route.page === "session"
@@ -573,6 +616,7 @@ function Shell({ route }: { route: Route }) {
                 id={route.id}
                 at={route.at}
                 tab={route.tab}
+                onUpdateEngine={openEngineUpdate}
                 projects={projects}
                 spaces={spaces}
               />
@@ -591,10 +635,11 @@ function Shell({ route }: { route: Route }) {
                 part={route.part}
                 info={info}
                 stepsLeft={updates.notices.length}
+                onUpdateEngine={engineUpdate ? openEngineUpdate : undefined}
                 // « Remplacer… »: the window that downloads the new model, then removes the old.
                 onReplace={(() => {
                   const replacement = updates.notices.find(
-                    (n) => n.kind === "replacement",
+                    (n) => n.kind === "engine" || n.kind === "replacement",
                   );
                   return replacement
                     ? () => updates.openOn(replacement.id)
@@ -635,6 +680,8 @@ function Shell({ route }: { route: Route }) {
         onAskedAnswered={updates.clearAsked}
         actions={updates.actions}
         failed={updates.failed}
+        waiting={waitingUpdate}
+        clearing={updates.clearing}
         onChoose={updates.choose}
         onStop={updates.stop}
         onClose={closeUpdates}
@@ -700,6 +747,36 @@ function Shell({ route }: { route: Route }) {
                 updateCard.setAside();
               }}
             />
+          </div>
+        </section>
+      )}
+      {enginePill && updates.launched && engineCard.due && !engineUnderWay && !updateCard.shown && !updates.open && (
+        <section
+          className="cl-update-card"
+          data-engine={waitingUpdate > 0 ? "waiting" : ""}
+          role="status"
+          aria-label="Mise à jour du moteur"
+        >
+          <div className="cl-update-card__head">
+            <span className="cl-update-card__badge" aria-hidden>
+              <CircleArrowUp size={20} strokeWidth={1.75} />
+            </span>
+            <b>
+              {waitingUpdate > 0
+                ? `${waitingUpdate} ${waitingUpdate > 1 ? "séances attendent" : "séance attend"} la mise à jour du moteur`
+                : `Le ${engineName(enginesDue, updates.engines)} a une mise à jour`}
+            </b>
+            <IconButton
+              label="Plus tard"
+              icon={<X size={16} strokeWidth={1.75} />}
+              variant="ghost"
+              size="sm"
+              onClick={engineCard.setAside}
+            />
+          </div>
+          <div className="cl-update-card__actions">
+            <Button variant="ghost" size="sm" label="Plus tard" onClick={engineCard.setAside} />
+            <Button variant="primary" size="sm" label="Mettre à jour" onClick={openEngineUpdate} />
           </div>
         </section>
       )}
