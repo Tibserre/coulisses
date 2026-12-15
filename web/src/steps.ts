@@ -102,7 +102,7 @@ export type UpdateNotice = ChoiceNotice | InstallNotice;
 const WHAT_OF: Partial<Record<StageName, string>> = {
   transcribe: "de transcription",
   align: "d'alignement des mots",
-  diarize: "de reconnaissance des voix",
+  diarize: "pour savoir qui parle quand",
 };
 const QUALITY = {
   same: "identique",
