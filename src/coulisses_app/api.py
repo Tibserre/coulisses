@@ -405,8 +405,10 @@ class TermsRequest(BaseModel):
 
 
 class UndoTermsRequest(BaseModel):
-    entrees: list[spaces.GlossaryEntry] = Field(min_length=1)
-    """The entries the addition returned, as they were."""
+    entrees: list[spaces.GlossaryEntry] = []
+    """The `entries` the addition returned, as they were."""
+    completes: list[glossary_lists.Completed] = []
+    """The `completed` it returned, as they were."""
 
 
 class ExportFolderRequest(BaseModel):
@@ -1553,7 +1555,7 @@ def create_app(
     async def preview_list(
         space_id: int, fichier: Annotated[UploadFile, File()]
     ) -> glossary_lists.Preview:
-        """« À ajouter », « Déjà là », « Illisibles », before anything is added."""
+        """« À ajouter », « À compléter », « Déjà là », « Illisibles », before anything is added."""
         lines, unreadable = await _read_list(fichier)
         return glossary_lists.preview(data, space_id, lines, unreadable)
 
@@ -1566,8 +1568,10 @@ def create_app(
 
     @app.post("/api/espaces/{space_id}/glossaire/annuler-ajout", status_code=204)
     def undo_terms(space_id: int, demande: UndoTermsRequest) -> None:
-        """« Annuler » after an addition: the terms it added go."""
-        glossary_lists.undo_add(data, space_id, demande.entrees)
+        """« Annuler » after an addition: the terms and the wrong spellings it added go."""
+        if not demande.entrees and not demande.completes:
+            raise HTTPException(status_code=422, detail="Rien à annuler.")
+        glossary_lists.undo_add(data, space_id, demande.entrees, demande.completes)
 
     @app.get("/api/glossaire/modele.csv")
     def glossary_template() -> Response:
