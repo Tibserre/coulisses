@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type DragEvent, type MouseEvent, type ReactNode } from "react";
+import { Badge } from "@astryxdesign/core/Badge";
 import { Banner } from "@astryxdesign/core/Banner";
 import { Button } from "@astryxdesign/core/Button";
 import { Dialog, DialogHeader } from "@astryxdesign/core/Dialog";
@@ -229,6 +230,7 @@ function Tile({
   href,
   area,
   info,
+  beta = false,
   line = false,
   warm = false,
   className,
@@ -240,6 +242,7 @@ function Tile({
   /** Its place on the 12 columns: « row / column / span rows / span columns ». */
   area: string;
   info?: string;
+  beta?: boolean;
   line?: boolean;
   warm?: boolean;
   className?: string;
@@ -264,6 +267,7 @@ function Tile({
       <div className="cl-tile__head">
         <span className="cl-tile__label">
           {label}
+          {beta && <Badge label="Bêta" />}
           {info && (
             <Tooltip content={info}>
               <span className="cl-tile__info" tabIndex={0} role="img" aria-label={info}>
@@ -321,6 +325,7 @@ function Dashboard(d: SpaceData) {
         </Tile>
         <Tile
           label="Voix reconnues"
+          beta
           line
           area="5 / 1 / span 1 / span 5"
           info="Activé, Coulisses reconnaît les voix déjà nommées et propose leur nom (« C'est Marie ? ») : c'est toujours vous qui confirmez. Désactivé, les voix ne sont jamais comparées d'une séance à l'autre."
