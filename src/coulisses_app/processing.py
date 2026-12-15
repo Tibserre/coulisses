@@ -24,9 +24,11 @@ from pathlib import Path
 from typing import Literal
 
 from coulisses.api import (
+    AttributedTranscript,
     ChainConfig,
     ChainInput,
     ChainRuns,
+    Diarization,
     ErrorCode,
     Provenance,
     RunNotRunningHereError,
@@ -34,9 +36,11 @@ from coulisses.api import (
     RunStillRunningError,
     StageConfig,
     StageName,
+    Transcript,
     cancel,
     close_interrupted,
     execute_stage,
+    read_output,
     read_provenance,
     run_chain,
     stop_all,
@@ -599,16 +603,17 @@ class Processor:
         # A rerun keeps stages of the version it starts from: never made again in silence.
         for stage, kept in params.reuse.items():
             kept_dir = runs_dir / kept
-            done = read_provenance(kept_dir) if kept_dir.is_dir() else None
-            if done is None or done.status != "succeeded":
+            if _reusable(StageName(stage), kept_dir) is None:
                 return ChainJobResult(
                     error=f"L'étape « {STAGE_LABELS.get(stage, stage)} » de la version de "
-                    "départ est introuvable dans le dossier de la séance. A-t-elle été "
-                    "supprimée dans le Finder ? La relance s'arrête ; la version affichée n'a "
-                    "pas changé."
+                    "départ est introuvable ou abîmée dans le dossier de la séance. La relance "
+                    "s'arrête ; la version affichée n'a pas changé."
                 )
 
         engine_now = version("coulisses")  # what the engine writes in its provenance
+
+        def new_folder(stage: StageName) -> Path:
+            return runs_dir / f"{stage.value}-{secrets.token_hex(4)}"
 
         def folder_of(stage: StageName) -> Path:
             kept = params.reuse.get(stage.value)
@@ -638,7 +643,7 @@ class Processor:
                 )
             # Never run, failed, its folder deleted in the Finder, or made by another
             # version of the engine: a new run.
-            return runs_dir / f"{stage.value}-{secrets.token_hex(4)}"
+            return new_folder(stage)
 
         def run_stage(
             stage: StageName,
@@ -647,10 +652,16 @@ class Processor:
             folder: Path,
             upstream: tuple[str, ...],
         ) -> tuple[Provenance, Path]:
-            done = read_provenance(folder) if folder.is_dir() else None
-            if done is not None and done.status == "succeeded":
-                log.info("job %s: %s reused (%s)", job.id, stage.value, folder.name)
-                return done, folder
+            if folder.is_dir():
+                done = _reusable(stage, folder)
+                # Made from a stage made again since, it no longer matches it; one the user
+                # chose to keep is never made again (ADR 0028).
+                matches = done is not None and set(done.upstream_run_ids) == set(upstream)
+                if done is not None and (matches or stage.value in params.reuse):
+                    log.info("job %s: %s reused (%s)", job.id, stage.value, folder.name)
+                    return done, folder
+                log.info("job %s: %s cannot be reused, made again", job.id, folder.name)
+                folder = new_folder(stage)
             if self._stopping.is_set():
                 interrupted.append(stage.value)
                 raise ApplicationStoppingError(f"{stage.value} non lancée : l'application s'arrête")
@@ -892,6 +903,28 @@ class Processor:
             # (`_complete`): the job goes back in the queue and reuses it.
             _record_finished(conn, run_id, prov)
         return None
+
+
+_OUTPUTS: dict[StageName, type[Transcript] | type[Diarization] | type[AttributedTranscript]] = {
+    StageName.TRANSCRIBE: Transcript,
+    StageName.ALIGN: Transcript,
+    StageName.DIARIZE: Diarization,
+    StageName.ATTRIBUTE: AttributedTranscript,
+}
+
+
+def _reusable(stage: StageName, folder: Path) -> Provenance | None:
+    """The provenance of a run that succeeded and whose files can still be read; None if not
+    (deleted in the Finder, damaged by a power cut): why is logged."""
+    try:
+        prov = read_provenance(folder)
+        if prov is None or prov.status != "succeeded":
+            return None
+        read_output(folder, _OUTPUTS[stage])
+    except (OSError, ValueError) as exc:
+        log.error("run %s unreadable: %s", folder.name, exc)
+        return None
+    return prov
 
 
 def _ran(runs: ChainRuns, stage: StageName) -> bool:
