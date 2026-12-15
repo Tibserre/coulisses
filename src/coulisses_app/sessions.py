@@ -263,6 +263,7 @@ def _session(conn: sqlite3.Connection, row: sqlite3.Row) -> Session:
             and chain.starts_at is not None
             and row["job_state"] == "queued"
             and chain.starts_at > now_iso()
+            and not (chain.waits_for_models and chain.waits_for_models.engine_update)
             else None
         ),
         attendees_taken=(

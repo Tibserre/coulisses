@@ -86,6 +86,8 @@ def waits_for(profile: str, code: str, root: Path | None = None) -> WaitsFor | N
         missing_environments=list(environments.values()),
         altered_models=sorted(altered),
         download_bytes=sum(announced[m] for m in models),
+        engine_update=any(p.replaces is not None for p in found.missing),
+        engine_incomplete=bool(environments or (models | altered) - {support.alignment_model}),
     )
 
 

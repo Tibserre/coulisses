@@ -212,6 +212,7 @@ class Processor:
         # Models installed while the app was closed: what waited for them goes. A failure
         # here never stops the service: said, and seen again at the next download.
         self.after_install()
+        self.foresee_updates()
         self.see_writer_again()
         self._thread = threading.Thread(target=self._loop, name="coulisses-processing")
         self._thread.start()
@@ -240,6 +241,34 @@ class Processor:
         except Exception as exc:
             log.exception("releasing the jobs waiting for a model")
             self.release_error = f"{type(exc).__name__} : {exc}"
+
+    def foresee_updates(self) -> None:
+        """The processings that wait for the people present say at once that they wait for
+        the update of their engine, without waiting to be claimed: nobody is asked who was
+        there before. A failure is logged only: it is seen again when the job is claimed."""
+        conn = connect(self.data)
+        try:
+            held = False
+            for job in jobs.unforeseen_jobs(conn):
+                assert isinstance(job.params, jobs.ChainParams)
+                waits = self._waits_for(job.params.profile, job.params.language)
+                if waits is not None and waits.engine_update:
+                    jobs.set_waits(
+                        conn,
+                        job.id,
+                        waits,
+                        language=job.params.language,
+                        profile=job.params.profile,
+                    )
+                    held = True
+            if held:
+                # A download that ended between the check and the wait did not see it. Its
+                # failure is said by the service.
+                self.after_install()
+        except Exception:
+            log.exception("seeing which processings wait for the update of their engine")
+        finally:
+            conn.close()
 
     def release_waiting(self) -> None:
         """The jobs waiting for a model, or for another language, seen again: those that
@@ -538,6 +567,12 @@ class Processor:
             finally:
                 conn.close()
             return ChainJobResult(error=None, held=True)
+        if job.params.starts_at is not None:
+            conn = connect(self.data)
+            try:
+                jobs.begin(conn, job.id)
+            finally:
+                conn.close()
         try:
             # The microphone with the computer's sound, for a meeting online (ADR 0032).
             audio, mix = mixing.processing_input(self.data, job.session_id)
