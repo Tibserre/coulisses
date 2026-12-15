@@ -63,6 +63,7 @@ from coulisses_app import (
     stopping,
     summaries,
     versions,
+    voices,
     waveform,
 )
 from coulisses_app.bundle import build_identifier
@@ -235,6 +236,8 @@ class SpaceRequest(BaseModel):
     archived: bool | None = None
     connector_access: bool | None = None
     connector_names: bool | None = None
+    voice_recognition_offered: Literal[True] | None = None
+    """« Reconnaître ces voix la prochaine fois ? » shown or answered: only ever true."""
     template: str = "vide"
     """At creation only: impro, reunion or vide (ADR 0020)."""
     language: str | None = None
@@ -1393,8 +1396,14 @@ def create_app(
             archived=demande.archived,
             connector_access=demande.connector_access,
             connector_names=demande.connector_names,
+            voice_recognition_offered=demande.voice_recognition_offered,
             language=_language(demande.language),
         )
+
+    @app.get("/api/espaces/{space_id}/voix-connues")
+    def known_voices(space_id: int) -> voices.KnownVoices:
+        """The people whose voice the space knows, from the namings confirmed (ADR 0057)."""
+        return voices.known(data, space_id)
 
     @app.get("/api/espaces/{space_id}/personnes")
     def list_people(space_id: int) -> list[spaces.Person]:
