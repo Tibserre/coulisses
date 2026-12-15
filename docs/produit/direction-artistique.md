@@ -66,7 +66,7 @@ Valeurs données en clair puis en sombre. Les deux modes sont conçus ensemble.
   - une citation s'allume quand sa réplique passe : relier le résumé à ce qu'on entend ;
   - un panneau s'ouvre en glissant : voir d'où vient le contenu ;
   - un bouton se soulève au survol et s'enfonce au clic : retour tactile.
-- **Le traitement en cours** (ADR 0096) a ses propres temps, sur `ease` : le passage d'une étape à « fait » (800 ms, la marque grandit à 1,2 puis revient : seul rebond permis), l'étape suivante qui s'allume (480 ms, à 800 ms), et des boucles qui disent qu'un travail est en cours (le segment, 1,9 s ; le reflet, 2,6 s ; le point qui respire, 1,6 s).
+- **Le traitement en cours** (ADR 0096) a ses propres temps, sur `ease` : le passage d'une étape à « fait » (800 ms, la marque grandit à 1,2 puis revient : seul rebond permis), l'étape suivante qui s'allume (480 ms, à 800 ms), et des boucles qui disent qu'un travail est en cours (le segment, 1,9 s ; le reflet, 2,6 s ; le point qui respire, 1,6 s). Les minutes qui restent tournent comme un compteur quand elles changent (650 ms, `cubic-bezier(0.35, 0, 0.15, 1)`, l'ancien chiffre descend, le nouveau arrive par le haut ; d'un coup sous mouvement réduit).
 - **Un fichier qui s'envoie** (ADR 0069, précisé le 2026-12-11) : dans la colonne, un anneau de 12 px dont un quart est en brique tourne (0,9 s, linéaire) tant que l'envoi dure ; mouvement réduit, il s'arrête et le pourcentage avance seul.
 - `prefers-reduced-motion` est respecté : les transitions deviennent instantanées.
 - Bibliothèque : `motion` pour les éléments partagés et les mises en page ; CSS seule pour les survols.

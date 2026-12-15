@@ -154,6 +154,17 @@ export function shownMinutes(
   return now >= was ? was : seconds >= 1 ? Math.max(now, was - 1) : was;
 }
 
+/** The digits of two numbers, paired from the right: what each place shows now and showed
+ *  before ("" where a number has no digit). Only a place that changed turns. */
+export function rollDigits(now: number, was: number): { now: string; was: string }[] {
+  const a = String(now), b = String(was);
+  const n = Math.max(a.length, b.length);
+  return Array.from({ length: n }, (_, i) => ({
+    now: a[a.length - n + i] ?? "",
+    was: b[b.length - n + i] ?? "",
+  }));
+}
+
 /** The line slides instead of filling while it reads 0 %, a stage running: the same rule
  *  as « démarre ». A few thousandths drawn as a width would be an empty line that does not
  *  move (ADR 0096). */

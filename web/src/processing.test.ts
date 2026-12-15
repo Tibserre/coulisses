@@ -9,6 +9,7 @@ import {
   finishingOver,
   processingDiscs,
   processingLine,
+  rollDigits,
   shownMinutes,
   stepValue,
   toggleAttendee,
@@ -297,4 +298,10 @@ test("one figure for a processing: its slower side, whole while they are joined,
   assert.equal(at(text, stage("diarize", "running", [1, 100]), { text: 1, voices: 0.42 }).share, 0.42);
   assert.equal(at(text, stage("diarize", "pending")).share, 0);
   assert.equal(at(text, stage("diarize", "succeeded")).share, 1);
+});
+
+test("a counter turns only the digits that changed, a digit fewer included", () => {
+  assert.deepEqual(rollDigits(11, 12), [{ now: "1", was: "1" }, { now: "1", was: "2" }]);
+  assert.deepEqual(rollDigits(9, 10), [{ now: "", was: "1" }, { now: "9", was: "0" }]);
+  assert.deepEqual(rollDigits(7, 7), [{ now: "7", was: "7" }]);
 });

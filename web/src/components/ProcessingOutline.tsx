@@ -5,7 +5,7 @@ import { Check, PenLine, Star, TriangleAlert } from "lucide-react";
 import { api, type Preview, type Rerun, type SessionDetail } from "../api.ts";
 import { formatClock } from "../format.ts";
 import { outlineRows } from "../outline.ts";
-import { lineOf, lineSlides, processingDiscs, shownMinutes, stepValue } from "../processing.ts";
+import { lineOf, lineSlides, processingDiscs, rollDigits, shownMinutes, stepValue } from "../processing.ts";
 import { engineOf } from "../engines.ts";
 import { useEngines } from "./Engines.tsx";
 import { RERUN_DOING } from "../versions.ts";
@@ -20,6 +20,36 @@ export function StopNote({ problem }: { problem: string }) {
       <TriangleAlert size={16} strokeWidth={1.75} aria-hidden />
       <span>{problem}</span>
     </p>
+  );
+}
+
+/** A number that turns like a counter when it changes: each digit that changed rolls, the
+ *  old one going down and the new one coming from above: the minutes only count down. */
+function Rolling({ value }: { value: number }) {
+  const [shown, setShown] = useState({ now: value, was: value, turn: 0 });
+  if (shown.now !== value) setShown({ now: value, was: shown.now, turn: shown.turn + 1 });
+  const settle = () => setShown((s) => (s.was === s.now ? s : { ...s, was: s.now }));
+  return (
+    <span className="cl-roll">
+      <span className="cl-sr-only">{value}</span>
+      {rollDigits(shown.now, shown.was).map((d, i, all) =>
+        d.now === d.was ? (
+          <span key={all.length - i} aria-hidden>
+            {d.now}
+          </span>
+        ) : (
+          <span
+            key={`${all.length - i}-${shown.turn}`}
+            className="cl-roll__digit"
+            aria-hidden
+            onAnimationEnd={(e) => e.target === e.currentTarget.lastElementChild && settle()}
+          >
+            <span>{d.was}</span>
+            <span>{d.now}</span>
+          </span>
+        ),
+      )}
+    </span>
   );
 }
 
@@ -160,8 +190,8 @@ function ProcessingTime({
         >
           <div className="cl-time__layer" data-minutes aria-hidden={discs.joining}>
             <span className="cl-time__label">Il reste environ</span>
-            <span className="cl-time__number" key={minutes}>
-              {minutes} min
+            <span className="cl-time__number">
+              {minutes !== null && <Rolling value={minutes} />} min
             </span>
           </div>
           <div className="cl-time__layer" data-words aria-hidden={!discs.joining}>
