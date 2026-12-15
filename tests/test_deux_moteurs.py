@@ -7,6 +7,7 @@ import sqlite3
 import threading
 import time
 from collections.abc import Callable
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -33,15 +34,15 @@ from coulisses.api import (
 )
 from fastapi.testclient import TestClient
 
-from coulisses_app import jobs, processing_times
+from coulisses_app import jobs, languages, processing_times
 from coulisses_app.api import create_app
 from coulisses_app.engine_models import EngineModels
 from coulisses_app.paths import DataDir
 from coulisses_app.processing import Processor, planned_stages
 from coulisses_app.spaces import ConflictError
-from coulisses_app.storage.db import connect
+from coulisses_app.storage.db import ISO_FORMAT, connect
 
-from .conftest import FAKE_CHAIN, local_client
+from .conftest import FAKE_CHAIN, FakeLanguages, local_client
 from .test_import_attend import claim, import_
 
 SIZES = {"commun": 3000, "propre": 1000, "ancien": 2000}
@@ -488,3 +489,219 @@ def test_a_removal_that_fails_leaves_the_default_engine(client: TestClient, stor
     store.in_use = True
     assert client.post("/api/moteurs/precis/retirer").status_code >= 400
     assert engines(client)["precis"]["default"] and "propre" in store.models
+
+
+UPDATE = jobs.WaitsFor(
+    reason="model_missing", language="fr", missing_models=["commun"], engine_update=True
+)
+
+
+class Waiting:
+    """What the processings wait for, as the test says it."""
+
+    def __init__(self) -> None:
+        self.now: dict[str, jobs.WaitsFor | None] = {"precis": UPDATE, "rapide": UPDATE}
+
+    def __call__(self, profile: str, language: str) -> jobs.WaitsFor | None:
+        return self.now[profile]
+
+
+@pytest.fixture
+def waiting() -> Waiting:
+    return Waiting()
+
+
+@pytest.fixture
+def processor(data: DataDir, waiting: Waiting) -> Processor:
+    return Processor(data, FAKE_CHAIN, waits_for=waiting)
+
+
+@pytest.fixture
+def served(data: DataDir, store: Store, processor: Processor) -> TestClient:
+    """With its processing, driven by the test (never started)."""
+    models = EngineModels(
+        "precis",
+        read_catalog=store.catalog,
+        read_installed=store.inventory,
+        read_readiness=store.readiness,
+        read_products=lambda: PRODUCTS,
+        fetch=store.fetch,
+    )
+    return local_client(
+        create_app(
+            data,
+            FAKE_CHAIN,
+            profile="precis",
+            processor=processor,
+            web_dir=None,
+            engine_store=models,
+        )
+    )
+
+
+def left(view: dict[str, Any]) -> float:
+    starts = datetime.strptime(view["processing_starts_at"], ISO_FORMAT).replace(tzinfo=UTC)
+    return (starts - datetime.now(UTC)).total_seconds()
+
+
+def past_due(data: DataDir) -> None:
+    """As if the two minutes since the import were over."""
+    with_db(
+        data,
+        lambda conn: conn.execute(
+            "UPDATE job SET params = json_set(params, '$.starts_at', '2020-01-01T00:00:00Z')"
+        ),
+    )
+
+
+def test_an_import_is_asked_who_was_there_only_once_the_engine_is_updated(
+    served: TestClient, data: DataDir, recording: Path, processor: Processor, waiting: Waiting
+) -> None:
+    session_id = import_(served, recording, attendre_presents="true")
+    view = session(served, session_id)
+    assert view["processing_waits_for"]["engine_update"]  # said at once
+    assert view["processing_starts_at"] is None  # no countdown meanwhile
+    past_due(data)
+    processor.release_waiting()  # not updated yet
+    assert claim(data) is None
+
+    waiting.now["precis"] = None
+    processor.after_install()
+    view = session(served, session_id)
+    assert view["processing_waits_for"] is None and 100 < left(view) <= 120
+    assert claim(data) is None
+    past_due(data)
+    assert claim(data) is not None  # then alone, as after any import
+
+
+def test_one_already_answered_goes_as_soon_as_the_engine_is_updated(
+    served: TestClient, data: DataDir, recording: Path, processor: Processor, waiting: Waiting
+) -> None:
+    session_id = import_(served, recording, attendre_presents="true")
+    assert served.post(f"/api/seances/{session_id}/lancer").status_code == 200
+    assert claim(data) is None
+    waiting.now["precis"] = None
+    processor.after_install()
+    assert session(served, session_id)["processing_starts_at"] is None
+    assert claim(data) is not None
+
+
+def test_changing_to_an_engine_that_is_ready_asks_then_and_back_waits_again(
+    served: TestClient, data: DataDir, recording: Path, waiting: Waiting
+) -> None:
+    session_id = import_(served, recording, attendre_presents="true")
+    past_due(data)
+    waiting.now["rapide"] = None
+    url = f"/api/seances/{session_id}/moteur"
+    view = served.put(url, json={"moteur": "rapide"}).json()
+    assert view["processing_waits_for"] is None and left(view) > 100
+    view = served.put(url, json={"moteur": "precis"}).json()
+    assert view["processing_waits_for"]["engine_update"]
+
+
+def test_another_wait_is_not_the_engines_update_and_keeps_its_countdown(
+    served: TestClient, recording: Path, waiting: Waiting
+) -> None:
+    waiting.now["precis"] = UPDATE.model_copy(update={"engine_update": False})
+    view = session(served, import_(served, recording, attendre_presents="true"))
+    assert view["processing_waits_for"] is None and left(view) > 100
+
+
+@pytest.mark.parametrize("replaces", [None, "ancien"])
+def test_a_missing_piece_is_an_update_only_if_it_replaces_one(
+    monkeypatch: pytest.MonkeyPatch, fake_languages: FakeLanguages, replaces: str | None
+) -> None:
+    piece = MissingPiece(
+        code=ErrorCode.ENVIRONMENT_MISSING,
+        stage=StageName.TRANSCRIBE,
+        environment="base",
+        message="absent",
+        replaces=replaces,
+    )
+
+    def found(profile: str, root: Path | None = None, language: str = "fr") -> Readiness:
+        return Readiness(profile=profile, language=language, ready=False, missing=(piece,))
+
+    monkeypatch.setattr("coulisses_app.languages.engine_readiness", found)
+    waits = languages.waits_for("precis", "fr")
+    assert waits is not None and waits.engine_update is (replaces is not None)
+
+
+def test_stopped_while_waiting_for_the_update_then_resumed(
+    served: TestClient, data: DataDir, recording: Path, waiting: Waiting
+) -> None:
+    session_id = import_(served, recording, attendre_presents="true")
+
+    def stop_and_resume() -> dict[str, Any]:
+        assert served.post(f"/api/seances/{session_id}/arreter").status_code == 200
+        return served.post(f"/api/seances/{session_id}/reprendre").json()
+
+    view = stop_and_resume()  # not updated yet: still said, and nobody asked
+    assert view["processing_waits_for"]["engine_update"] and view["processing_starts_at"] is None
+    past_due(data)
+    served.post(f"/api/seances/{session_id}/arreter")
+    waiting.now["precis"] = None  # updated while it was stopped
+    view = served.post(f"/api/seances/{session_id}/reprendre").json()
+    assert view["processing_waits_for"] is None and left(view) > 100
+
+
+def test_an_update_in_several_pieces_is_over_with_the_last(
+    served: TestClient, data: DataDir, recording: Path, processor: Processor, waiting: Waiting
+) -> None:
+    session_id = import_(served, recording, attendre_presents="true")
+    # The piece that replaced one is there; a new one is still missing.
+    waiting.now["precis"] = UPDATE.model_copy(
+        update={"engine_update": False, "engine_incomplete": True}
+    )
+    processor.after_install()
+    view = session(served, session_id)
+    assert view["processing_waits_for"]["engine_update"] and view["processing_starts_at"] is None
+    # Then only its language: the update is over.
+    waiting.now["precis"] = UPDATE.model_copy(update={"engine_update": False})
+    processor.after_install()
+    view = session(served, session_id)
+    assert not view["processing_waits_for"]["engine_update"] and left(view) > 100
+
+
+def test_a_processing_already_begun_never_asks_again(
+    served: TestClient, data: DataDir, recording: Path, processor: Processor, waiting: Waiting
+) -> None:
+    waiting.now["precis"] = None
+    session_id = import_(served, recording, attendre_presents="true")
+    past_due(data)
+    job = claim(data)
+    assert job is not None and processor.run_job(job).error is None
+    # Interrupted, then the application comes back with an engine to update.
+    with_db(data, lambda conn: conn.execute("DELETE FROM job WHERE kind = 'generation'"))
+    with_db(data, lambda conn: jobs.requeue(conn, job.id))
+    past_due(data)  # as a version of the application that kept it left the job
+    waiting.now["precis"] = UPDATE
+    processor.foresee_updates()
+    again = claim(data)
+    assert again is not None and processor.run_job(again).held
+    assert session(served, session_id)["processing_waits_for"]["engine_update"]
+    waiting.now["precis"] = None
+    processor.after_install()
+    assert session(served, session_id)["processing_starts_at"] is None
+    assert claim(data) is not None
+
+
+def test_an_import_in_its_two_minutes_when_the_application_is_updated(
+    served: TestClient, recording: Path, processor: Processor, waiting: Waiting
+) -> None:
+    waiting.now["precis"] = None
+    session_id = import_(served, recording, attendre_presents="true")
+    waiting.now["precis"] = UPDATE
+    processor.foresee_updates()  # as at start
+    view = session(served, session_id)
+    assert view["processing_waits_for"]["engine_update"] and view["processing_starts_at"] is None
+
+
+def test_a_download_ending_while_the_wait_is_written_leaves_nothing_stuck(
+    data: DataDir, recording: Path, client: TestClient
+) -> None:
+    session_id = import_(client, recording, attendre_presents="true")
+    answers = [UPDATE, None]  # seen missing, then there
+    Processor(data, FAKE_CHAIN, waits_for=lambda *_: answers.pop(0)).foresee_updates()
+    view = session(client, session_id)
+    assert view["processing_waits_for"] is None and left(view) > 100

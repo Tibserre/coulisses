@@ -7,7 +7,7 @@ import sqlite3
 from datetime import UTC, datetime, timedelta
 from typing import Any, Literal
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from coulisses_app.storage.db import ISO_FORMAT, now_iso
 
@@ -52,6 +52,15 @@ class WaitsFor(BaseModel):
     download_bytes: int = 0
     """Announced size of `missing_models`; the environments' is theirs (`announced_bytes`),
     an order of magnitude."""
+    engine_update: bool = False
+    """What is missing takes the place of a piece already here: the session waits for the
+    update of its engine (ADR 0100), not for a language or a first install. It stays so
+    until the engine lacks nothing but the language (an update may bring new pieces too).
+    shortcut: kept by the job, so an import made between two pieces, the second replacing
+    none, is asked at once; keep it by engine if an engine version ever brings such a piece
+    (v1.16.0 does not)."""
+    engine_incomplete: bool = Field(default=False, exclude=True)
+    """Something other than its language's own model is missing. Only for `_seen_again`."""
 
 
 Rerun = Literal["transcribe", "diarize", "all"]
@@ -88,7 +97,9 @@ class ChainParams(BaseModel):
     starts_at: str | None = None
     """A first processing waiting for the people present (an import in one gesture): not
     claimed before this time (UTC), unless started at once (`start_now`). Set as a time, it
-    holds across a restart: past due, it starts with the service."""
+    holds across a restart: past due, it starts with the service. While it waits for the
+    update of its engine, nobody is asked who was there: the time runs again from the end
+    of the update (`_seen_again`)."""
     stopped_at: str | None = None
     """When the user stopped it (« Arrêter »): its stages already made are kept, those
     running were cancelled by the engine (their runs stay as it closed them, P5)."""
@@ -132,6 +143,24 @@ class Job(BaseModel):
     error: str | None = None
 
 
+def _in(seconds: float) -> str:
+    return (datetime.now(UTC) + timedelta(seconds=seconds)).strftime(ISO_FORMAT)
+
+
+def _seen_again(params: ChainParams, waits: WaitsFor | None) -> dict[str, Any]:
+    """The changes to a job in the queue whose wait is seen again. The update of its engine
+    is over: one that waits for the people present gives them their time from now."""
+    before = params.waits_for_models
+    updating = before is not None and before.engine_update
+    if updating and waits is not None and waits.engine_incomplete:
+        waits = waits.model_copy(update={"engine_update": True})
+    changes: dict[str, Any] = {"waits_for_models": waits}
+    still = waits is not None and waits.engine_update
+    if updating and not still and params.starts_at is not None:
+        changes["starts_at"] = _in(WAIT_FOR_ATTENDEES_S)
+    return changes
+
+
 def enqueue_chain(
     conn: sqlite3.Connection,
     session_id: str,
@@ -143,11 +172,7 @@ def enqueue_chain(
     language: str = DEFAULT_LANGUAGE,
 ) -> int:
     """`wait_s`: the first processing waits that long for the people present."""
-    starts_at = (
-        (datetime.now(UTC) + timedelta(seconds=wait_s)).strftime(ISO_FORMAT)
-        if wait_s is not None
-        else None
-    )
+    starts_at = _in(wait_s) if wait_s is not None else None
     params = ChainParams(
         profile=profile,
         attendees=attendees,
@@ -276,13 +301,25 @@ def requeue(conn: sqlite3.Connection, job_id: int, *, only_failed: bool = False)
     model installed meanwhile, ADR 0072). Returns whether it was put back (`only_failed`:
     not if it was resumed and claimed meanwhile)."""
     with conn:
-        cursor = conn.execute(
-            "UPDATE job SET state = 'queued', finished_at = NULL, error = NULL,"
-            " params = json_remove(params, '$.stopped_at', '$.waits_for_models') WHERE id = ?"
-            + (" AND state = 'failed'" if only_failed else ""),
-            (job_id,),
+        conn.execute("BEGIN IMMEDIATE")
+        row = conn.execute("SELECT * FROM job WHERE id = ?", (job_id,)).fetchone()
+        if row is None or (only_failed and row["state"] != "failed"):
+            return False
+        params = _job(row).params
+        if isinstance(params, ChainParams):
+            changes = {**_seen_again(params, None), "stopped_at": None}
+            params = params.model_copy(update=changes)
+        conn.execute(
+            "UPDATE job SET state = 'queued', finished_at = NULL, error = NULL, params = ?"
+            " WHERE id = ?",
+            (params.model_dump_json(), job_id),
         )
-    return cursor.rowcount == 1
+    return True
+
+
+def begin(conn: sqlite3.Connection, job_id: int) -> None:
+    """A processing really starts: it waits for nobody any more, even resumed later."""
+    _update_params(conn, job_id, starts_at=None)
 
 
 def record_stopped_run(conn: sqlite3.Connection, job_id: int, run_id: str) -> None:
@@ -398,6 +435,9 @@ def hold(conn: sqlite3.Connection, job_id: int, waits: WaitsFor) -> None:
         params = ChainParams.model_validate_json(row["params"]).model_copy(
             update={"waits_for_models": waits}
         )
+        if conn.execute("SELECT 1 FROM run WHERE job_id = ?", (job_id,)).fetchone():
+            # Begun by a version of the application that did not clear it (`begin`).
+            params = params.model_copy(update={"starts_at": None})
         conn.execute(
             "UPDATE job SET state = 'queued', started_at = NULL, finished_at = NULL,"
             " error = NULL, params = ? WHERE id = ?",
@@ -453,6 +493,20 @@ def set_writer_wait(
         conn.execute("UPDATE job SET params = ? WHERE id = ?", (params.model_dump_json(), job_id))
 
 
+def unforeseen_jobs(conn: sqlite3.Connection) -> list[Job]:
+    """The processings in the queue that wait for the people present, not begun and not said
+    to wait for anything else."""
+    return [
+        _job(r)
+        for r in conn.execute(
+            "SELECT * FROM job j WHERE state = 'queued' AND kind = 'chain'"
+            " AND json_extract(params, '$.starts_at') IS NOT NULL"
+            " AND json_extract(params, '$.waits_for_models') IS NULL"
+            " AND NOT EXISTS (SELECT 1 FROM run r WHERE r.job_id = j.id) ORDER BY id"
+        )
+    ]
+
+
 def waiting_jobs(conn: sqlite3.Connection) -> list[Job]:
     """The jobs in the queue waiting for a model, or for another language."""
     return [
@@ -480,7 +534,7 @@ def set_waits(
         params = ChainParams.model_validate_json(row["params"])
         if params.language != language or params.profile != profile:
             return
-        params = params.model_copy(update={"waits_for_models": waits})
+        params = params.model_copy(update=_seen_again(params, waits))
         conn.execute("UPDATE job SET params = ? WHERE id = ?", (params.model_dump_json(), job_id))
 
 
@@ -531,7 +585,7 @@ def set_profile(conn: sqlite3.Connection, job: Job, profile: str) -> None:
     """The first processing, with no stage made, now with this engine: what it waited for is
     seen again when claimed. Within the caller's transaction."""
     assert isinstance(job.params, ChainParams)
-    params = job.params.model_copy(update={"profile": profile, "waits_for_models": None})
+    params = job.params.model_copy(update={**_seen_again(job.params, None), "profile": profile})
     conn.execute(
         "UPDATE job SET params = ? WHERE id = ? AND state IN ('queued', 'failed')",
         (params.model_dump_json(), job.id),
@@ -542,7 +596,7 @@ def set_language(conn: sqlite3.Connection, job: Job, language: str) -> None:
     """The first processing, not yet started on its text, now in this language: what it
     waited for is seen again when claimed. Within the caller's transaction."""
     assert isinstance(job.params, ChainParams)
-    params = job.params.model_copy(update={"language": language, "waits_for_models": None})
+    params = job.params.model_copy(update={**_seen_again(job.params, None), "language": language})
     conn.execute(
         "UPDATE job SET params = ? WHERE id = ? AND state IN ('queued', 'failed')",
         (params.model_dump_json(), job.id),

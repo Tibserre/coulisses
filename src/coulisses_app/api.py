@@ -695,8 +695,9 @@ def create_app(
         session = sessions.set_engine(data, session_id, demande.moteur)
         if processor is not None:
             processor.release_waiting()
+            processor.foresee_updates()
             processor.wake()
-        return session
+        return sessions.get_session(data, session_id) or session  # with what it waits for now
 
     @app.get("/api/moteur/telechargements")
     def engine_actions() -> list[engine_models.ModelAction]:
@@ -820,6 +821,7 @@ def create_app(
         except (UnreadableAudioError, ValueError) as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
         if processor is not None:
+            processor.foresee_updates()
             processor.wake()
         return Imported(id=session_id)
 
@@ -1000,6 +1002,7 @@ def create_app(
         finally:
             conn.close()
         if processor is not None:
+            processor.foresee_updates()
             processor.wake()
         session = sessions.get_session(data, session_id)
         assert session is not None
@@ -1087,8 +1090,9 @@ def create_app(
         session = sessions.set_language(data, session_id, spoken)
         if processor is not None:
             processor.release_waiting()
+            processor.foresee_updates()
             processor.wake()
-        return session
+        return sessions.get_session(data, session_id) or session  # with what it waits for now
 
     @app.put("/api/seances/{session_id}/presents")
     def set_attendees(session_id: str, demande: AttendeesRequest) -> sessions.Session:

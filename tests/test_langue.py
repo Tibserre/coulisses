@@ -223,6 +223,7 @@ def test_a_processing_waits_for_its_languages_model_then_goes(
         "missing_environments": [],
         "altered_models": [],
         "download_bytes": 1_260_000_000,
+        "engine_update": False,
     }
     assert client.get(f"/api/seances/{english}").json()["stages"]  # still readable
     # The other sessions do not wait behind it.
@@ -279,6 +280,7 @@ def test_a_language_the_engine_no_longer_handles_waits_for_another(
         "missing_environments": [],
         "altered_models": [],
         "download_bytes": 0,
+        "engine_update": False,
     }
 
 
@@ -595,6 +597,7 @@ def test_a_processing_waits_for_every_model_and_environment_of_the_chain(
         ],
         "altered_models": [],
         "download_bytes": 1_260_000_000 + 2 * 500_000_000,
+        "engine_update": False,
     }
 
     # Only the language's model downloaded: it still waits, for the others.
