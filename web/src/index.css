@@ -634,12 +634,14 @@ button.cl-time {
   color: var(--color-accent);
 }
 
+.cl-time[data-playing] .cl-time__label,
 .cl-turn:hover .cl-time__label,
 .cl-gap:hover .cl-time__label {
   opacity: 0;
   transform: translateX(-6px);
 }
 
+.cl-time[data-playing] .cl-time__play,
 .cl-turn:hover .cl-time__play,
 .cl-gap:hover .cl-time__play {
   opacity: 1;
@@ -2099,10 +2101,6 @@ a.cl-iconbtn {
   background: var(--color-background-surface);
 }
 
-.cl-purge-banner {
-  padding: var(--spacing-3) var(--spacing-8) 0;
-}
-
 .cl-sessions__badges {
   display: inline-flex;
   gap: var(--spacing-2);
@@ -2449,7 +2447,9 @@ a.cl-iconbtn {
 
 .cl-topbar {
   display: grid;
-  grid-template-columns: auto auto minmax(0, 1fr) auto;
+  grid-template-columns: auto auto minmax(0, 1fr);
+  grid-auto-flow: column;
+  grid-auto-columns: auto;
   align-items: center;
   gap: var(--spacing-3);
   padding: var(--spacing-2) var(--spacing-4);
@@ -2527,105 +2527,448 @@ a.cl-iconbtn {
   font-size: var(--font-size-sm);
 }
 
-.cl-sidebar__link {
+/* « Mise à jour »: in the top bar while a version waits (ADR 0051, planche Maj1Barre). */
+.cl-topbar__update {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 32px;
+  padding: 0 13px 0 10px;
+  border: 1px solid color-mix(in srgb, var(--color-accent) 40%, transparent);
+  border-radius: var(--radius-full);
+  background: var(--color-background-surface);
+  color: var(--color-accent);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.cl-topbar__update:hover {
+  background: color-mix(in srgb, var(--color-accent) 8%, var(--color-background-surface));
+}
+
+.cl-topbar__update:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+}
+
+/* Once per version, at the bottom right, over the page without moving it (planche Maj2Carte). */
+.cl-update-card {
+  position: fixed;
+  right: 24px;
+  bottom: 24px;
+  z-index: 40;
+  width: 364px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 18px;
+  border-radius: 12px;
+  background: var(--color-background-surface);
+  box-shadow:
+    0 0 0 1px var(--color-border),
+    0 18px 48px -16px rgb(26 26 26 / 28%);
+  animation: cl-update-card-in 400ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes cl-update-card-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cl-update-card {
+    animation: none;
+  }
+}
+
+.cl-update-card__head {
   display: flex;
   align-items: center;
-  gap: var(--spacing-2);
-  padding: var(--spacing-1) var(--spacing-2);
-  min-height: 30px;
-  border-radius: var(--radius-inner);
-  color: var(--color-text-secondary);
-  text-decoration: none;
-  transition: background var(--duration-fast) var(--ease-standard);
+  gap: 12px;
 }
 
-.cl-sidebar__link:hover,
-.cl-sidebar__link[aria-current="page"] {
-  background: var(--color-background-muted);
-  color: var(--color-text-primary);
+.cl-update-card__head b {
+  flex: 1;
+  font-family: var(--font-family-heading);
+  font-size: 17px;
+  font-weight: 500;
+  letter-spacing: -0.02em;
 }
 
-/* The column's button, with a dot while it is closed and a version waits (ADR 0051). */
-.cl-topbar__toggle {
-  position: relative;
-  display: inline-flex;
+.cl-update-card__head > :last-child {
+  align-self: flex-start;
+  margin: -10px -8px 0 0;
 }
 
-.cl-topbar__dot {
-  position: absolute;
-  top: -2px;
-  right: -3px;
-  width: 7px;
-  height: 7px;
+.cl-update-card__badge {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
   border-radius: var(--radius-full);
-  background: var(--color-accent);
-}
-
-/* « Mettre à jour »: a link like the others, in the accent, only while a version waits. */
-.cl-sidebar__update {
-  border: 0;
-  background: transparent;
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
+  background: color-mix(in srgb, var(--color-accent) 12%, var(--color-background-surface));
   color: var(--color-accent);
 }
 
-.cl-sidebar__update:hover {
-  color: var(--color-accent);
+.cl-update-card__actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
 }
 
 .cl-sidebar__bottom {
   margin-top: auto;
+  padding: var(--spacing-2) 4px 0;
+}
+
+/* One space at a time (ADR 0106): its head is a white tile. */
+.cl-spacehead {
   display: flex;
   flex-direction: column;
-  gap: 2px;
-}
-
-.cl-tree__date {
   flex: none;
-  margin-inline-start: auto;
-  color: var(--color-text-secondary);
-  font-size: var(--font-size-xs);
-  font-variant-numeric: tabular-nums;
+  padding: 6px;
+  margin-bottom: 10px;
+  border-radius: 16px;
+  background: var(--color-background-surface);
+  box-shadow:
+    0 0 0 1px color-mix(in srgb, var(--color-text-primary) 6%, transparent),
+    0 1px 2px rgba(26, 26, 26, 0.04);
 }
 
-button.cl-tree__more {
-  width: 100%;
+.cl-spacehead hr {
   border: 0;
-  background: none;
-  font: inherit;
-  font-size: var(--font-size-sm);
-  color: var(--color-text-secondary);
-  cursor: pointer;
-  padding-inline-start: calc(var(--spacing-1) + var(--cl-indent) + 18px);
+  border-top: 1px solid color-mix(in srgb, var(--color-text-primary) 7%, transparent);
+  margin: 3px 8px;
 }
 
-button.cl-tree__more:hover {
+.cl-spacehead__switch,
+.cl-spacehead__page {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 10px;
+  background: none;
+  color: var(--color-text-primary);
+  font: inherit;
+  text-align: start;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.cl-spacehead__switch {
+  min-height: 44px;
+  padding-block: 6px;
+}
+
+.cl-spacehead__switch:hover,
+.cl-spacehead__switch:focus-visible,
+.cl-spacehead__page:hover,
+.cl-spacehead__page:focus-visible {
+  background: var(--color-background-muted);
+  outline: none;
+}
+
+.cl-spacehead__name {
+  flex: 1;
+  min-width: 0;
+  font-family: var(--font-family-heading);
+  font-size: 19px;
+  font-weight: var(--font-weight-medium);
+  letter-spacing: -0.025em;
+  line-height: 1.2;
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow-wrap: anywhere;
+}
+
+.cl-spacehead[data-archived] .cl-spacehead__name {
+  color: var(--color-text-secondary);
+}
+
+.cl-spacehead__updown {
+  flex: none;
+  width: 26px;
+  height: 26px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 8px;
+  background: var(--color-background-muted);
+}
+
+.cl-spacehead__page {
+  height: 40px;
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-medium);
+}
+
+.cl-spacehead__page .cl-face {
+  box-shadow: 0 0 0 2px var(--color-background-surface);
+}
+
+.cl-spacehead__go {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+  white-space: nowrap;
+  opacity: 0;
+  transition: opacity var(--duration-fast) var(--ease-standard);
+}
+
+.cl-spacehead__go svg {
+  color: var(--color-text-secondary);
+}
+
+.cl-spacehead__page:hover .cl-spacehead__go,
+.cl-spacehead__page:focus-visible .cl-spacehead__go {
+  opacity: 1;
+}
+
+.cl-spacepick__gap {
+  width: 16px;
+  flex: none;
+}
+
+.cl-spacepick__count {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--color-text-secondary);
+}
+
+.cl-spacepick__count svg {
+  color: var(--color-text-secondary);
+}
+
+.cl-spacepick__archived {
+  display: flex;
+  align-items: center;
+}
+
+.cl-spacepick__archived .cl-spacepick__item {
+  color: var(--color-text-secondary);
+}
+
+.cl-spacepick__unarchive {
+  flex: none;
+  padding: 4px 8px;
+  border: 0;
+  border-radius: var(--radius-inner);
+  background: none;
+  color: var(--color-text-secondary);
+  font: inherit;
+  font-size: var(--font-size-xs);
+  cursor: pointer;
+}
+
+.cl-spacepick__unarchive:hover,
+.cl-spacepick__unarchive:focus-visible {
+  background: var(--color-background-muted);
   color: var(--color-text-primary);
 }
 
-.cl-sidebar__heading {
+/* Projects as group titles, then their sessions: the title alone. */
+.cl-groups {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: var(--spacing-3) var(--spacing-2) var(--spacing-1);
-  color: var(--color-text-secondary);
-  font-size: var(--font-size-sm);
+  flex-direction: column;
+  gap: 6px;
 }
 
-.cl-sidebar__archived summary {
-  padding: var(--spacing-1) var(--spacing-2);
-  color: var(--color-text-secondary);
-  font-size: var(--font-size-sm);
+.cl-group__title {
+  display: flex;
+  align-items: center;
+  min-height: 28px;
+  padding: 0 4px 0 6px;
+  border-radius: 8px;
+}
+
+.cl-group__title:hover,
+.cl-group__title:focus-within {
+  background: var(--color-background-muted);
+}
+
+/* A session dragged over a project: the whole title says it, never one side of it. */
+.cl-group__title[data-drop] {
+  background: color-mix(in srgb, var(--color-accent) 11%, var(--color-background-surface));
+  box-shadow: 0 0 0 1.5px var(--color-accent);
+  color: var(--color-accent);
+}
+
+.cl-group__toggle {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--color-text-primary);
+  font: inherit;
+  font-weight: 600;
+  text-align: start;
   cursor: pointer;
 }
 
-.cl-tree,
-.cl-tree ul {
+.cl-group__toggle svg {
+  flex: none;
+  color: var(--color-text-secondary);
+}
+
+.cl-group__count {
+  margin-left: auto;
+  padding-right: 4px;
+  font-weight: 400;
+  font-size: var(--font-size-xs);
+  color: var(--color-text-secondary);
+}
+
+.cl-group__title:hover .cl-group__count,
+.cl-group__title:focus-within .cl-group__count {
+  display: none;
+}
+
+.cl-group__list {
   list-style: none;
   margin: 0;
   padding: 0;
+}
+
+.cl-tree__actions {
+  display: none;
+  align-items: center;
+}
+
+.cl-group__title:hover .cl-tree__actions,
+.cl-group__title:focus-within .cl-tree__actions,
+.cl-srowside:hover .cl-tree__actions,
+.cl-srowside:focus-within .cl-tree__actions,
+.cl-tree__actions:has([aria-expanded="true"]),
+.cl-tree__actions:has(dialog[open]) {
+  display: flex;
+}
+
+/* Its menu open, the row stays as if pointed at (the menu hangs from its dots). */
+.cl-srowside:has([aria-expanded="true"]) {
+  background: var(--color-background-muted);
+}
+
+.cl-group__title:has([aria-expanded="true"]) .cl-group__count {
+  display: none;
+}
+
+.cl-srowside {
+  position: relative;
+  display: flex;
+  align-items: center;
+  border-radius: 8px;
+}
+
+.cl-srowside:hover {
+  background: var(--color-background-muted);
+}
+
+.cl-srowside .cl-tree__actions {
+  position: absolute;
+  right: 4px;
+}
+
+.cl-tree__session {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 30px;
+  padding: 0 8px 0 26px;
+  border-radius: 8px;
+  color: color-mix(in srgb, var(--color-text-primary) 85%, transparent);
+  text-decoration: none;
+}
+
+.cl-tree__session[aria-current="page"] {
+  background: color-mix(in srgb, var(--color-text-primary) 8%, transparent);
+  color: var(--color-text-primary);
+  font-weight: var(--font-weight-medium);
+}
+
+.cl-srowside:hover .cl-tree__session {
+  padding-right: 32px;
+}
+
+.cl-tree__more {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 8px 0 26px;
+  border: 0;
+  background: none;
+  color: var(--color-text-secondary);
+  font: inherit;
+  font-size: var(--font-size-xs);
+  cursor: pointer;
+}
+
+.cl-tree__more:hover {
+  color: var(--color-text-primary);
+}
+
+.cl-add {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: color-mix(in srgb, var(--color-text-primary) 75%, transparent);
+  font: inherit;
+  cursor: pointer;
+}
+
+.cl-add:hover,
+.cl-add:focus-visible {
+  background: var(--color-background-muted);
+  color: var(--color-text-primary);
+}
+
+/* « Réglages », written, alone at the bottom (ADR 0106). */
+.cl-setr {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 36px;
+  padding: 0 8px;
+  border-radius: 8px;
+  color: color-mix(in srgb, var(--color-text-primary) 75%, transparent);
+  text-decoration: none;
+}
+
+.cl-setr:hover,
+.cl-setr:focus-visible,
+.cl-setr[aria-current="page"] {
+  background: color-mix(in srgb, var(--color-text-primary) 8%, transparent);
+  color: var(--color-text-primary);
+}
+
+.cl-setr .cl-sidebar__dot {
+  margin-left: auto;
 }
 
 .cl-tree__row {
@@ -2641,86 +2984,12 @@ button.cl-tree__more:hover {
   transition: background var(--duration-fast) var(--ease-standard);
 }
 
-.cl-tree__row[data-level="1"] {
-  --cl-indent: 14px;
-}
-
-.cl-tree__row[data-level="2"] {
-  --cl-indent: 34px;
-}
-
-.cl-tree__row:hover {
-  background: var(--color-background-muted);
-}
-
-.cl-tree__row[data-strong] {
-  color: var(--color-text-primary);
-  font-weight: var(--font-weight-medium);
-}
-
-.cl-tree__row[data-muted] {
-  color: var(--color-text-secondary);
-  font-size: var(--font-size-sm);
-}
-
-.cl-tree__row[aria-current="page"],
-.cl-tree__row[data-current] {
-  background: var(--color-background-muted);
-  color: var(--color-text-primary);
-}
-
-.cl-tree__session[aria-current="page"] .cl-tree__label {
-  font-weight: var(--font-weight-medium);
-}
-
-/* A session dragged over a project: the whole row says it, never one side of it. */
-.cl-tree__row[data-drop] {
-  outline: 1px dashed var(--color-accent);
-  outline-offset: -1px;
-}
-
-.cl-tree__toggle {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  align-items: center;
-  gap: var(--spacing-1);
-  padding: 0;
-  border: 0;
-  background: none;
-  color: inherit;
-  font: inherit;
-  text-align: start;
-  cursor: pointer;
-}
-
 .cl-tree__label {
   flex: 1;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.cl-tree__session {
-  padding-inline-start: calc(var(--spacing-1) + var(--cl-indent) + 18px);
-}
-
-.cl-tree__count {
-  color: var(--color-text-secondary);
-  font-size: var(--font-size-sm);
-}
-
-.cl-tree__actions {
-  display: flex;
-  align-items: center;
-  opacity: 0;
-  transition: opacity var(--duration-fast) var(--ease-standard);
-}
-
-.cl-tree__row:hover .cl-tree__actions,
-.cl-tree__row:focus-within .cl-tree__actions {
-  opacity: 1;
 }
 
 .cl-tree__dot {
@@ -2748,9 +3017,6 @@ button.cl-tree__more:hover {
   background: var(--color-accent);
 }
 
-.cl-sidebar__dot {
-  margin-left: auto;
-}
 
 .cl-tree__empty {
   padding: var(--spacing-1) var(--spacing-2) var(--spacing-1) 34px;
@@ -2888,6 +3154,13 @@ button.cl-tree__more:hover {
   display: flex;
   flex-direction: column;
   gap: var(--spacing-6);
+}
+
+/* The alerts' button: its own tone, not the update's; filled when something failed. */
+.cl-topbar__update[data-alert] {
+  border-color: color-mix(in srgb, var(--color-warning) 60%, transparent);
+  background: color-mix(in srgb, var(--color-warning) 14%, var(--color-background-surface));
+  color: var(--color-text-primary);
 }
 
 /* A space in tiles (ADR 0105): a grid of 12 columns, each tile the size of its weight. */
@@ -3735,6 +4008,27 @@ button.cl-tree__more:hover {
   padding: 0;
 }
 
+.cl-topbar__update[data-alert]:hover {
+  background: color-mix(in srgb, var(--color-warning) 24%, var(--color-background-surface));
+}
+
+.cl-topbar__update[data-alert="error"] {
+  border-color: var(--color-error);
+  background: color-mix(in srgb, var(--color-error) 16%, var(--color-background-surface));
+}
+
+.cl-topbar__update[data-alert="error"]:hover {
+  background: color-mix(in srgb, var(--color-error) 26%, var(--color-background-surface));
+}
+
+/* The alerts' panel (ADR 0106), opened from the top bar. */
+.cl-alerts {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-2);
+  max-height: min(70vh, 560px);
+  overflow-y: auto;
+}
 .cl-crumb {
   display: flex;
   align-items: center;
@@ -3795,11 +4089,6 @@ button.cl-tree__more:hover {
   .cl-shell__body {
     grid-template-columns: 220px minmax(0, 1fr);
   }
-}
-
-.cl-tree__row a.cl-tree__label {
-  color: inherit;
-  text-decoration: none;
 }
 
 /* The writings (title, chapters, summaries), each with its model, chosen on its right. */
@@ -8549,4 +8838,29 @@ button.cl-tree__more:hover {
   .cl-voices-offer {
     animation: none;
   }
+}
+
+/* A word with a measured start: hovered, a light ground; a click plays from it (P2: a
+   word without a measured time is never marked, never plays). */
+.cl-word[data-playable] {
+  cursor: pointer;
+}
+
+/* The word being heard keeps its own mark only. */
+.cl-word[data-playable]:not([data-current]):hover {
+  margin: -2px -4px;
+  padding: 2px 4px;
+  border-radius: 5px;
+  background: var(--color-background-muted);
+}
+
+/* A line reached by the keyboard, before it is typed into. */
+.cl-words:not([contenteditable]):focus-visible {
+  outline: 2px solid var(--color-text-primary);
+  outline-offset: 4px;
+  border-radius: var(--radius-inner);
+}
+
+.cl-words[contenteditable] ::selection {
+  background: color-mix(in srgb, var(--color-accent) 24%, transparent);
 }

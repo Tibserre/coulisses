@@ -11,6 +11,7 @@ import {
   Star,
   ChevronRight,
   Ellipsis,
+  Pause,
   Play,
   RotateCcw,
   SpellCheck,
@@ -38,10 +39,12 @@ import type {
 } from "../transcript.ts";
 import {
   askFor,
+  playFrom,
   KIND_LABEL,
   putBackVoice,
   isDoubtful,
   speakerTitle,
+  timeButton,
   wordTip,
 } from "../transcript.ts";
 import type { Playback } from "../usePlayback.ts";
@@ -100,12 +103,26 @@ export function inkOf(speaker: Speaker): string {
 /** A word as text. Marks (current word, doubtful, added, glossary) and their hover tip
  *  are drawn with CSS, so that the line's text, typed into or copied, is exactly its
  *  words (a native title does not show inside an editable line). */
-function Word({ word, isCurrent }: { word: WordData; isCurrent: boolean }) {
+function Word({
+  word,
+  index,
+  isCurrent,
+  playable,
+}: {
+  word: WordData;
+  index: number;
+  isCurrent: boolean;
+  /** A click plays from it: only a word with a measured start (P2), outside typing. */
+  playable: boolean;
+}) {
   const doubtful = isDoubtful(word);
   const tip = wordTip(word);
   return (
     <span
       className="cl-word"
+      data-word={index}
+      data-playable={playable || undefined}
+      data-current={isCurrent || undefined}
       data-unsure={doubtful || undefined}
       data-added={word.added || undefined}
       data-suggestion={word.suggestion ? true : undefined}
@@ -135,10 +152,16 @@ function TimeLink({
   t,
   isCurrent,
   onSeek,
+  playing = false,
+  onToggle,
 }: {
   t: number | null;
   isCurrent: boolean;
   onSeek: (t: number) => void;
+  /** This line is being heard: its button pauses, in sight without hovering. */
+  playing?: boolean;
+  /** Given on the line being heard: pause there, or go on where the sound stopped. */
+  onToggle?: () => void;
 }) {
   if (t == null) {
     return (
@@ -147,21 +170,28 @@ function TimeLink({
       </span>
     );
   }
+  const button = timeButton(t, isCurrent && !!onToggle, playing);
   return (
     <button
       type="button"
       className="cl-time"
       data-current={isCurrent || undefined}
+      data-playing={playing || undefined}
       onClick={(e) => {
-        onSeek(t);
+        if (button.toggles && onToggle) onToggle();
+        else onSeek(t);
         // Hand the keyboard back to the player: Space plays or pauses again.
         e.currentTarget.blur();
       }}
-      aria-label={`Lire à partir de ${formatClock(t)}`}
+      aria-label={button.label}
     >
       <span className="cl-time__label">{formatClock(t)}</span>
       <span className="cl-time__play" aria-hidden>
-        <Play size={14} strokeWidth={2} fill="currentColor" />
+        {playing ? (
+          <Pause size={14} strokeWidth={2} fill="currentColor" />
+        ) : (
+          <Play size={14} strokeWidth={2} fill="currentColor" />
+        )}
       </span>
     </button>
   );
@@ -287,10 +317,14 @@ function EditableText({
   turn,
   currentWord,
   editing,
+  onSeek,
+  onPause,
 }: {
   turn: TurnRow["turn"];
   currentWord: number | null;
   editing: Editing;
+  onSeek: (t: number) => void;
+  onPause: () => void;
 }) {
   const ref = useRef<HTMLParagraphElement>(null);
   const cancel = useRef(false);
@@ -300,17 +334,46 @@ function EditableText({
   const [active, setActive] = useState(false);
   // Remounting the paragraph after each edit gives React back a DOM it knows.
   const [version, setVersion] = useState(0);
+  /** Typed into (a double-click, E, Enter): until then a click on a word plays from it. */
+  const [editable, setEditable] = useState(false);
+  /** Where the cursor goes once the line can be typed into: a word selected, or the end. */
+  const caret = useRef<number | "end" | null>(null);
   const text = turn.words.map((w) => w.text).join(" ");
   const { correct, editingTurn, setEditingTurn, setTyping } = editing;
 
   // E (or any request) puts the cursor at the end of this line.
   useLayoutEffect(() => {
-    if (editingTurn === turn.index && ref.current) {
-      ref.current.focus();
-      placeCaretAtEnd(ref.current);
+    if (editingTurn === turn.index) {
+      caret.current = "end";
+      setEditable(true);
       setEditingTurn(null);
     }
   }, [editingTurn, turn.index, setEditingTurn]);
+
+  // Made editable: the cursor goes where it was asked, the word double-clicked selected.
+  useLayoutEffect(() => {
+    const p = ref.current;
+    const at = caret.current;
+    if (!editable || !p || at === null) return;
+    caret.current = null;
+    p.focus();
+    // Already focused (the double-click's press, or Tab then Enter): no focus event comes.
+    setActive(true);
+    setTyping(true);
+    const word = typeof at === "number" ? p.querySelector(`[data-word="${at}"]`) : null;
+    if (!word) return placeCaretAtEnd(p);
+    const range = document.createRange();
+    range.selectNodeContents(word);
+    const selection = window.getSelection();
+    selection?.removeAllRanges();
+    selection?.addRange(range);
+  }, [editable]);
+
+  const edit = (at: number | "end") => {
+    onPause();
+    caret.current = at;
+    setEditable(true);
+  };
 
   // Scrolled out of the virtual list while typed into: save what was typed.
   useEffect(
@@ -333,6 +396,7 @@ function EditableText({
       draft.current = null;
       setVersion((v) => v + 1);
       setActive(false);
+      setEditable(false);
       return;
     }
     try {
@@ -341,11 +405,13 @@ function EditableText({
       draft.current = null;
       setVersion((v) => v + 1);
       setActive(false);
+      setEditable(false);
     } catch (e) {
       if (versionChanged(e)) {
         draft.current = null; // given back by the page, never sent to another version
         setVersion((v) => v + 1);
         setActive(false);
+        setEditable(false);
       }
       // Otherwise refused (shown by the page): the draft stays on screen, to be fixed.
     }
@@ -357,13 +423,33 @@ function EditableText({
       ref={ref}
       data-find-key={turn.index}
       className="cl-words"
-      contentEditable="plaintext-only"
+      contentEditable={editable ? "plaintext-only" : undefined}
       suppressContentEditableWarning
       spellCheck
       lang="fr"
       role="textbox"
-      aria-label="Texte de la réplique, modifiable"
+      aria-readonly={!editable}
+      tabIndex={editable ? undefined : 0}
+      aria-label={
+        editable
+          ? "Texte de la réplique, modifiable"
+          : "Texte de la réplique : un clic sur un mot l'écoute, un double-clic ou Entrée le corrige"
+      }
+      // A click on a word plays from its measured start (a drag selects, nothing plays);
+      // a double-click types into the line, the word selected.
+      onClick={(e) => {
+        if (editable || !window.getSelection()?.isCollapsed) return;
+        const at = (e.target as HTMLElement).closest("[data-word]")?.getAttribute("data-word");
+        const start = playFrom(turn.words, at != null ? Number(at) : null);
+        if (start != null) onSeek(start);
+      }}
+      onDoubleClick={(e) => {
+        if (editable) return;
+        const at = (e.target as HTMLElement).closest("[data-word]")?.getAttribute("data-word");
+        edit(at != null ? Number(at) : "end");
+      }}
       onFocus={() => {
+        if (!editable) return;
         setActive(true);
         setTyping(true);
       }}
@@ -371,10 +457,18 @@ function EditableText({
         draft.current = ref.current?.innerText ?? "";
       }}
       onBlur={() => {
+        if (!editable) return;
         setTyping(false);
         void finish();
       }}
       onKeyDown={(e) => {
+        if (!editable) {
+          if (e.key === "Enter") {
+            e.preventDefault();
+            edit("end");
+          }
+          return;
+        }
         if (e.key === "Enter" && !e.shiftKey) {
           e.preventDefault();
           ref.current?.blur();
@@ -387,7 +481,12 @@ function EditableText({
     >
       {turn.words.map((w, i) => (
         <span key={i}>
-          <Word word={w} isCurrent={!active && currentWord === i} />
+          <Word
+            word={w}
+            index={i}
+            isCurrent={!active && currentWord === i}
+            playable={!editable && w.start != null}
+          />
           {i < turn.words.length - 1 ? " " : ""}
         </span>
       ))}
@@ -398,12 +497,19 @@ function EditableText({
 const TurnLine = memo(function TurnLine({
   row,
   currentWord,
+  playing,
   onSeek,
+  onToggle,
+  onPause,
   editing,
   voices,
   startsChapter,
 }: {
   row: TurnRow;
+  onPause: () => void;
+  /** The sound plays, and this line is the one heard. */
+  playing: boolean;
+  onToggle: () => void;
   /** A chapter already starts at this line. */
   startsChapter: boolean;
   /** Index of the word being heard in this line; null if it is not being heard. */
@@ -458,7 +564,13 @@ const TurnLine = memo(function TurnLine({
           onChange={() => undefined}
           onClick={(e) => editing.toggleSelected(turn.index, e.shiftKey)}
         />
-        <TimeLink t={turn.start} isCurrent={isCurrent} onSeek={onSeek} />
+        <TimeLink
+          t={turn.start}
+          isCurrent={isCurrent}
+          onSeek={onSeek}
+          playing={playing}
+          onToggle={onToggle}
+        />
       </div>
       <div className="cl-turn__body">
         <div className="cl-turn__head">
@@ -600,7 +712,13 @@ const TurnLine = memo(function TurnLine({
             )}
           </span>
         </div>
-        <EditableText turn={turn} currentWord={currentWord} editing={editing} />
+        <EditableText
+          turn={turn}
+          currentWord={currentWord}
+          editing={editing}
+          onSeek={onSeek}
+          onPause={onPause}
+        />
         {redo && editing.asking === redo.edit_id && (
           <PutBackQuestion
             item={redo}
@@ -1095,7 +1213,7 @@ export function TranscriptView({
   // While playing, follow the sound only when the line leaves the screen, and never while
   // a line is being typed into. Never on first display.
   useEffect(() => {
-    const typing = document.activeElement?.closest(".cl-words") != null;
+    const typing = document.activeElement?.closest(".cl-words[contenteditable]") != null;
     if (!pb.playing || currentIndex < 0 || typing) return;
     const visible = virtualizer.getVirtualItems();
     const first = visible.find(
@@ -1138,7 +1256,10 @@ export function TranscriptView({
                       ? current.word
                       : null
                   }
+                  playing={pb.playing && current?.row.turn.index === row.turn.index}
                   onSeek={pb.seek}
+                  onToggle={pb.toggle}
+                  onPause={pb.pause}
                   editing={editing}
                   voices={model.speakers}
                   startsChapter={starts.has(row.turn.index)}

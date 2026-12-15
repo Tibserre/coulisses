@@ -799,3 +799,23 @@ test("a batch of corrections is listed and named once", () => {
   ];
   assert.equal(editLabel(voices[1], voices), "2 voix nommées");
 });
+
+test("the time of the line heard pauses, then goes on; another plays from its start", async () => {
+  const { timeButton } = await import("./transcript.ts");
+  assert.deepEqual(timeButton(65, true, true), { label: "Mettre en pause", toggles: true });
+  assert.deepEqual(timeButton(65, true, false), { label: "Reprendre la lecture", toggles: true });
+  assert.deepEqual(timeButton(65, false, true), {
+    label: "Lire à partir de 1:05",
+    toggles: false,
+  });
+});
+
+test("a click on a word plays from its measured start, never from a word without one", async () => {
+  const { playFrom } = await import("./transcript.ts");
+  const words = [{ start: 1.2 }, { start: null }, { start: 0 }];
+  assert.equal(playFrom(words, 0), 1.2);
+  assert.equal(playFrom(words, 1), null);
+  assert.equal(playFrom(words, 2), 0);
+  assert.equal(playFrom(words, 5), null);
+  assert.equal(playFrom(words, null), null);
+});
