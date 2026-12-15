@@ -6,6 +6,51 @@ messages de commit (`scripts/release.py`, convention dans `CLAUDE.md`). À chaqu
 La section d'une version se réécrit pour les utilisateurs après `publier.py --numeroter` :
 la publication lit celle de `main`.
 
+## Non publié
+
+### Nouveautés
+
+- fait tourner les minutes restantes comme un compteur (traitement)
+- dit quand la provenance d'une étape est abîmée (traitement)
+- montre « En cours » en tête de l'espace (colonne)
+- donne dans la liste les étapes d'un traitement en cours (seances)
+- montre et annule les graphies qu'un import ajoute aux termes déjà là (espace)
+- dit qu'un moteur est à mettre à jour et le met à jour d'un clic (moteur)
+- une séance dit qu'elle attend la mise à jour de son moteur (moteur)
+- choisit entre deux moteurs et redessine « Qui était là ? » (moteur)
+- dit les séances qui attendent une mise à jour et la place libérée (moteur)
+- choisit un moteur pendant son téléchargement et remplace un modèle (moteur)
+- un ou deux moteurs, choisis par séance (moteur)
+- signale que les voix reconnues sont en bêta (espace)
+- signale que les voix reconnues sont en bêta (voix)
+- ouvre les alertes dans un panneau, depuis la barre du haut (alertes)
+- importe aussi un glossaire Excel (espace)
+- montre l'espace en tableau de bord, avec ses pages Personnes, Glossaire et Projets (espace)
+- ouvre la page de l'espace à la place de l'accueil (accueil)
+- lit les glossaires Excel et fournit le modèle Excel (espace)
+- ne garde que « Réglages » en bas (colonne)
+- montre un espace à la fois (colonne)
+- ajoute plusieurs termes d'un coup, importe un CSV et range plusieurs séances (espace)
+- écoute depuis un mot, corrige d'un double-clic (relecture)
+- propose d'allumer la reconnaissance après un nommage (voix)
+- confirme d'un geste les voix reconnues et dit celles qu'un espace connaît (voix)
+- montre les voix reconnues sur la séance (voix)
+- fait voir qu'une version attend, dans la barre du haut (mises-a-jour)
+- met en pause depuis la réplique qui joue (relecture)
+
+### Corrections
+
+- démarre même si un arrêt brutal a abîmé le fichier d'une étape (traitement)
+- garde la liste lisible quand un fichier d'une séance est abîmé (seances)
+- dessine d'un seul trait net les ronds des invités (espace)
+- dit le gain de vitesse d'un remplacement sur la séance entière (moteur)
+- titre « qui parle quand » le modèle de séparation des voix remplacé (moteur)
+- nomme l'étape du gain de vitesse d'un remplacement (moteur)
+- complète un terme déjà là avec les graphies de la liste importée (espace)
+- aligne les visages des invités et allège les projets et les réglages (espace)
+- montre les voix connues, annule un rangement et dégage le lecteur (espace)
+- range les tuiles sur deux colonnes, puis une, quand la page rétrécit (espace)
+
 ## v0.45.0 — 2026-12-11
 
 ### Nouveautés
