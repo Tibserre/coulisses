@@ -16,6 +16,7 @@ La page d'un espace était une longue fiche : personnes, glossaire, résumé pro
 ## Conséquences
 - Les « Mots proposés » des maquettes attendent une décision (questions ouvertes, G1) : leur place reste vide jusque-là. La lecture des fichiers Excel, accordée par l'utilisateur le même jour, est faite par le service.
 - La tuile « Voix reconnues » montre l'interrupteur et une pastille « Bêta » (demande de l'utilisateur, 2026-12-15) ; allumée, elle montre aussi les visages des personnes dont la voix est connue (ADR 0103), et un signe quand une séance n'a pas pu être lue.
+- À l'essai (2026-12-15), l'utilisateur a demandé des tuiles d'une ligne moins hautes (« Voix reconnues », « Jeu et personnages », « Langue par défaut ») et des projets plus compacts sur leur page. La tuile « Personnes » montre 11 visages au plus, puis « Voir tout ». La liste des projets défile dans sa tuile quand elle ne tient pas.
 
 ## Alternatives écartées
 - Garder la fiche, en la découpant en onglets : on cherche dans quel onglet est un réglage.

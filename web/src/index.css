@@ -3258,14 +3258,15 @@ body:has(.cl-voices-offer) .cl-update-card {
   gap: 14px;
 }
 
+/* The rows of the one-line tiles (language, then voices and play) are lower. */
 .cl-bento[data-fixed] {
-  grid-auto-rows: 90px;
+  grid-template-rows: 90px 90px 56px 158px 56px 56px;
 }
 
 .cl-bento__column {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 8px;
   min-width: 0;
 }
 
@@ -3280,7 +3281,8 @@ body:has(.cl-voices-offer) .cl-update-card {
   .cl-bento,
   .cl-bento[data-fixed] {
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    grid-auto-rows: minmax(90px, auto);
+    grid-template-rows: none;
+    grid-auto-rows: minmax(56px, auto);
     grid-auto-flow: row dense;
   }
 
@@ -3331,6 +3333,7 @@ body:has(.cl-voices-offer) .cl-update-card {
 
 .cl-tile[data-line] {
   justify-content: center;
+  padding-block: 0;
 }
 
 .cl-tile__head {
@@ -3446,18 +3449,19 @@ body:has(.cl-voices-offer) .cl-update-card {
   cursor: pointer;
 }
 
-.cl-person .cl-face {
+.cl-persons .cl-person .cl-face {
   width: 56px;
   height: 56px;
   font-size: 21px;
   box-shadow: none;
 }
 
-.cl-person .cl-face[data-guest] {
-  box-shadow: inset 0 0 0 1.5px currentColor;
+.cl-persons .cl-person .cl-face[data-guest] {
+  border: 1.5px solid currentColor;
 }
 
-.cl-person[data-archived] .cl-face {
+.cl-persons .cl-person[data-archived] .cl-face {
+  border: 0;
   background: var(--color-background-muted) !important;
   color: var(--color-text-secondary) !important;
   box-shadow: none;
@@ -3496,24 +3500,25 @@ body:has(.cl-voices-offer) .cl-update-card {
 
 .cl-person__member {
   position: absolute;
-  top: -4px;
-  right: 0;
+  /* Centred on the face's own circle, which it cuts cleanly. */
+  top: -2px;
+  right: 2px;
   width: 20px;
   height: 20px;
   display: flex;
   align-items: center;
   justify-content: center;
   padding: 0;
-  border: 1px solid var(--color-border);
+  border: 0;
   border-radius: 50%;
-  background: var(--color-background-surface);
+  background: var(--color-background-muted);
+  box-shadow: 0 0 0 3px var(--color-background-surface);
   color: var(--color-text-primary);
   cursor: pointer;
 }
 
 .cl-person__member:hover,
 .cl-person__member:focus-visible {
-  border-color: var(--color-accent);
   background: var(--color-accent);
   color: #fff;
 }
@@ -3756,10 +3761,13 @@ body:has(.cl-voices-offer) .cl-update-card {
 }
 
 /* Projects: one per tile, then the sessions of the one chosen. */
+/* More projects than the tile holds: the list scrolls, none is out of reach. */
 .cl-prjlist {
   list-style: none;
   margin: auto 0 0;
   padding: 0;
+  min-height: 0;
+  overflow-y: auto;
 }
 
 .cl-prjlist li {
@@ -3803,11 +3811,11 @@ body:has(.cl-voices-offer) .cl-update-card {
 .cl-pjtile {
   display: flex;
   align-items: center;
-  gap: 12px;
-  min-height: 90px;
-  padding: 18px 20px;
+  gap: 10px;
+  min-height: 52px;
+  padding: 10px 16px;
   border: 0;
-  border-radius: 20px;
+  border-radius: 14px;
   background: var(--color-background-surface);
   box-shadow:
     0 0 0 1px color-mix(in srgb, var(--color-text-primary) 6%, transparent),
@@ -3823,14 +3831,12 @@ body:has(.cl-voices-offer) .cl-update-card {
 }
 
 .cl-pjtile b {
-  font-family: var(--font-family-heading);
-  font-size: 18px;
   font-weight: var(--font-weight-medium);
-  letter-spacing: -0.02em;
 }
 
 .cl-pjtile .cl-tile__count {
   margin: 0 0 0 auto;
+  font-size: 18px;
 }
 
 .cl-pjtile[aria-pressed="true"],
@@ -5575,6 +5581,13 @@ body:has(.cl-voices-offer) .cl-update-card {
   padding: 3px 8px;
   width: max-content;
   max-width: min(32rem, calc(100vw - 24px));
+}
+
+.cl-sheet__left {
+  margin-left: auto;
+  font-size: var(--font-size-sm);
+  font-variant-numeric: tabular-nums;
+  color: var(--color-text-secondary);
 }
 
 .cl-sheet__foot {

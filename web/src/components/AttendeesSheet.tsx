@@ -307,9 +307,9 @@ export function AttendeesSheet({
               {attendees.ids.length === 0
                 ? "Personne de nommé"
                 : `${plural(attendees.ids.length, "nommée", "nommées")} sur ${attendees.count}`}
-              {left && ` · ${left}`}
             </span>
           )}
+          {left && <span className="cl-sheet__left">{left}</span>}
           <Button label="Terminé" variant="primary" onClick={close} />
         </div>
       </div>

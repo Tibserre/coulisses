@@ -352,7 +352,7 @@ function Dashboard(d: SpaceData) {
       </header>
       <div className="cl-bento" data-fixed>
         <Tile label="Personnes" count={people && present.length} href={spaceHref(space, "personnes")} area="1 / 1 / span 4 / span 5">
-          <PeopleFaces space={space} people={present} attempt={attempt} max={14} />
+          <PeopleFaces space={space} people={present} attempt={attempt} max={11} />
         </Tile>
         <Tile
           label="Voix reconnues"
