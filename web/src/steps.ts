@@ -120,8 +120,16 @@ const folderName = (path: string) =>
 const signed = (bytes: number) =>
   `${bytes > 0 ? "−" : "+"}${gigabytes(Math.abs(bytes))}`;
 
+/** A replacement's speed is its own stage's, never the whole processing's: it is said
+ *  under that stage's name, or not at all. */
+const SPEED_OF: Partial<Record<StageName, string>> = {
+  transcribe: "Transcription",
+  align: "Alignement",
+  diarize: "Qui parle quand",
+};
+
 /** What a replacement brings, in three figures the engine measured or its catalog gives:
- *  speed, weight on the disk, quality. One it does not give is left out. */
+ *  its stage's speed, weight on the disk, quality. One it does not give is left out. */
 export function replacementGains(
   was: CatalogModel | undefined,
   now: CatalogModel | undefined,
@@ -129,9 +137,10 @@ export function replacementGains(
   if (!was) return [];
   const gains: Gain[] = [];
   const speedup = was.replacement_speedup;
-  if (speedup)
+  const stage = SPEED_OF[was.stage];
+  if (speedup && stage)
     gains.push({
-      label: "Vitesse",
+      label: stage,
       value:
         Math.round(speedup * 10) === 10
           ? "aussi rapide"
