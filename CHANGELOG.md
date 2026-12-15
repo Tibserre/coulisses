@@ -35,7 +35,9 @@ la publication lit celle de `main`.
 - propose d'allumer la reconnaissance après un nommage (voix)
 - confirme d'un geste les voix reconnues et dit celles qu'un espace connaît (voix)
 - montre les voix reconnues sur la séance (voix)
+- ouvre seule la fenêtre de mise à jour quand une version attend depuis 7 jours (mises-a-jour)
 - fait voir qu'une version attend, dans la barre du haut (mises-a-jour)
+- annonce la version MCP 2025-11-25 (connecteur)
 - met en pause depuis la réplique qui joue (relecture)
 
 ### Corrections
@@ -45,6 +47,7 @@ la publication lit celle de `main`.
 - démarre même si un arrêt brutal a abîmé le fichier d'une étape (traitement)
 - garde la liste lisible quand un fichier d'une séance est abîmé (seances)
 - laisse l'app du Dock montrer le préavis de suppression d'audio (conservation)
+- montre le préavis de suppression d'audio avec l'icône de Coulisses (lanceur)
 - dessine d'un seul trait net les ronds des invités (espace)
 - dit le gain de vitesse d'un remplacement sur la séance entière (moteur)
 - titre « qui parle quand » le modèle de séparation des voix remplacé (moteur)
