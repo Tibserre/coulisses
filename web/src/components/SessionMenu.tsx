@@ -155,7 +155,7 @@ export function SessionMenu({
           // says at once what stayed on the disk).
           if (window.location.hash.startsWith(sessionHref(session.id))) {
             if (left) leaveMessage(left);
-            // Straight to the page of its space, where the message is said (ADR 0106).
+            // Straight to the page of its space; the alerts of the top bar say the message (ADR 0106).
             window.location.hash = `#/espaces/${session.space_id}`;
           } else if (left) onIncomplete(left);
         })}

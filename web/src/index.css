@@ -2225,10 +2225,6 @@ a.cl-iconbtn {
   background: var(--color-background-surface);
 }
 
-.cl-purge-banner {
-  padding: var(--spacing-3) var(--spacing-8) 0;
-}
-
 .cl-sessions__badges {
   display: inline-flex;
   gap: var(--spacing-2);
@@ -3284,26 +3280,34 @@ a.cl-iconbtn {
   gap: var(--spacing-6);
 }
 
-.cl-home .cl-purge-banner,
-.cl-notices .cl-purge-banner {
-  padding: 0;
+/* The alerts' button: its own tone, not the update's; filled when something failed. */
+.cl-topbar__update[data-alert] {
+  border-color: color-mix(in srgb, var(--color-warning) 60%, transparent);
+  background: color-mix(in srgb, var(--color-warning) 14%, var(--color-background-surface));
+  color: var(--color-text-primary);
 }
 
-/* Above the page of a space: the home page's notices, nothing when all is well. */
-.cl-notices {
-  width: 100%;
-  max-width: 880px;
-  margin: 0 auto;
-  padding: var(--spacing-6) var(--spacing-8) 0;
+.cl-topbar__update[data-alert]:hover {
+  background: color-mix(in srgb, var(--color-warning) 24%, var(--color-background-surface));
+}
+
+.cl-topbar__update[data-alert="error"] {
+  border-color: var(--color-error);
+  background: color-mix(in srgb, var(--color-error) 16%, var(--color-background-surface));
+}
+
+.cl-topbar__update[data-alert="error"]:hover {
+  background: color-mix(in srgb, var(--color-error) 26%, var(--color-background-surface));
+}
+
+/* The alerts' panel (ADR 0106), opened from the top bar. */
+.cl-alerts {
   display: flex;
   flex-direction: column;
-  gap: var(--spacing-3);
+  gap: var(--spacing-2);
+  max-height: min(70vh, 560px);
+  overflow-y: auto;
 }
-
-.cl-notices:empty {
-  display: none;
-}
-
 .cl-crumb {
   display: flex;
   align-items: center;

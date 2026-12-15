@@ -43,7 +43,8 @@ import {
 } from "./library.ts";
 import { ProgressBar } from "@astryxdesign/core/ProgressBar";
 import { ActionsPage } from "./pages/ActionsPage.tsx";
-import { HomeNotices, HomePage } from "./pages/HomePage.tsx";
+import { HomePage } from "./pages/HomePage.tsx";
+import { AlertsButton } from "./components/AlertsButton.tsx";
 import { RecordingPage } from "./pages/RecordingPage.tsx";
 import { SessionPage } from "./pages/SessionPage.tsx";
 import { SettingsPage } from "./pages/SettingsPage.tsx";
@@ -438,6 +439,7 @@ function Shell({ route }: { route: Route }) {
           <span>Coulisses</span>
         </a>
         <SearchBox sessions={sessions ?? []} />
+        <AlertsButton info={info} error={error} />
         {updateReady && (
           <button
             type="button"
@@ -561,13 +563,7 @@ function Shell({ route }: { route: Route }) {
                 spaces={spaces}
               />
             ) : route.page === "space" ? (
-              <>
-                {/* Where one lands (ADR 0106): what needs attention first. */}
-                <div className="cl-notices">
-                  <HomeNotices info={info} error={error} />
-                </div>
-                <SpacePage id={route.id} onChanged={refresh} />
-              </>
+              <SpacePage id={route.id} onChanged={refresh} />
             ) : route.page === "recording" ? (
               <RecordingPage
                 spaces={spaces}
@@ -596,9 +592,7 @@ function Shell({ route }: { route: Route }) {
                 sessions={sessions}
                 spaces={spaces}
                 projects={projects}
-                info={info}
                 recording={recording}
-                error={error}
                 onRecord={(spaceId) => void startNow({ spaceId, projectId: null })}
                 onImport={(spaceId) => askImport({ spaceId, projectId: null })}
               />
