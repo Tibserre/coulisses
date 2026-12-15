@@ -858,7 +858,19 @@ class Processor:
                     ),
                 )
             return None
-        prov = read_provenance(folder) if folder.is_dir() else None
+        try:
+            prov = read_provenance(folder) if folder.is_dir() else None
+        except (OSError, ValueError) as exc:
+            # It ended (it has a provenance), but nothing says how: made again by its job,
+            # rather than preventing the application from starting.
+            log.error("provenance of run %s unreadable: %s", run_id, exc)
+            with conn:
+                conn.execute(
+                    "UPDATE run SET status = 'failed', finished_at = ?, error_summary = ?"
+                    " WHERE id = ?",
+                    (now_iso(), "Le fichier qui décrit cette exécution est abîmé", run_id),
+                )
+            return None
         if prov is None and not (folder / "spec.json").is_file():
             with conn:
                 conn.execute(
