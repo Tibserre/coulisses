@@ -338,6 +338,63 @@ def test_a_damaged_provenance_does_not_prevent_the_start(data: DataDir, recordin
     assert Processor(data, FAKE_CHAIN).run_job(claim(data)).error is None  # made again
 
 
+@pytest.mark.parametrize(
+    ("stage", "kept"),
+    [("diarize", {"transcribe", "align"}), ("transcribe", {"diarize"}), ("attribute", None)],
+)
+@pytest.mark.parametrize("file", ["provenance.json", "output.json"])
+@pytest.mark.parametrize("content", [b'{"status": ', None])
+def test_a_damaged_stage_is_made_again_on_resume_with_what_comes_from_it(
+    data: DataDir,
+    recording: Path,
+    stage: str,
+    kept: set[str] | None,
+    file: str,
+    content: bytes | None,
+) -> None:
+    session_id = import_(data, recording)
+    job = claim(data)
+    assert Processor(data, FAKE_CHAIN).run_job(job).error is None
+    first = {r["stage"]: r["id"] for r in runs(data, session_id)}
+    damaged = data.run_dir(session_id, first[stage]) / file
+    damaged.unlink()
+    if content is not None:
+        damaged.write_bytes(content)
+    conn = connect(data)
+    with conn:  # as if it had been interrupted: runs made, no version shown
+        conn.execute("DELETE FROM active_run")
+    jobs.requeue(conn, job.id)
+    conn.close()
+
+    assert Processor(data, FAKE_CHAIN).run_job(claim(data)).error is None
+    assert (damaged.read_bytes() if damaged.exists() else None) == content  # never written in
+    now = {v.stage: v.run_id for v in stage_views(data, FAKE_CHAIN, session_id)}
+    reused = {s for s in first if now[s] == first[s]}
+    assert reused == (set(first) - {stage} if kept is None else kept)
+    made = read_provenance(data.run_dir(session_id, str(now["attribute"])))
+    assert made is not None
+    assert set(made.upstream_run_ids) == {now["align"], now["diarize"]}
+
+
+def test_a_rerun_from_a_damaged_version_says_so(data: DataDir, recording: Path) -> None:
+    session_id = import_(data, recording)
+    job = claim(data)
+    assert Processor(data, FAKE_CHAIN).run_job(job).error is None
+    kept = next(r["id"] for r in runs(data, session_id) if r["stage"] == "transcribe")
+    (data.run_dir(session_id, kept) / "provenance.json").write_bytes(b"\xff\xfe")
+    conn = connect(data)
+    with conn:
+        conn.execute(
+            "UPDATE job SET params = json_set(params, '$.reuse', json_object('transcribe', ?))"
+            " WHERE id = ?",
+            (kept, job.id),
+        )
+    jobs.requeue(conn, job.id)
+    conn.close()
+    error = Processor(data, FAKE_CHAIN).run_job(claim(data)).error
+    assert error is not None and "abîmé" in error and "n'a pas changé" in error
+
+
 def test_the_processing_loop_outlives_an_error_and_shows_it(
     data: DataDir, recording: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
