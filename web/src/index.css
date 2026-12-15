@@ -881,11 +881,6 @@ button.cl-time {
   gap: var(--spacing-2);
 }
 
-.cl-checklist--columns {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
-}
-
 .cl-dot {
   display: inline-block;
   width: 10px;
@@ -5633,6 +5628,11 @@ body:has(.cl-voices-offer) .cl-update-card {
   display: grid;
 }
 
+/* Its place kept while the minutes are read. */
+.cl-time__big[data-timing] {
+  visibility: hidden;
+}
+
 /* The minutes and « quelques secondes » stacked, the same height: one fades into the other
    when the last step starts, nothing moves under them. */
 .cl-time__layer {
@@ -6259,24 +6259,33 @@ body:has(.cl-voices-offer) .cl-update-card {
   }
 }
 
-/* « Qui était là ? » above the discs of an import waiting for its people present. */
-.cl-attendeesask {
-  gap: var(--spacing-3);
-  margin-bottom: var(--spacing-6);
-}
-
-.cl-attendeesask__stepper {
-  display: inline-flex;
-  align-self: flex-start;
+/* « Qui était là ? », the page of an import waiting for its people present: centred, on the
+   ground of the page, as the recording. */
+.cl-asking {
+  display: flex;
+  flex-direction: column;
   align-items: center;
-  gap: var(--spacing-3);
+  padding: var(--spacing-10) 0 var(--spacing-6);
+  text-align: center;
 }
 
-.cl-attendeesask__value {
-  min-width: 8ch;
-  text-align: center;
+.cl-asking__chips {
+  margin-top: var(--spacing-2);
+}
+
+.cl-asking__actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--spacing-2);
+  margin-top: var(--spacing-8, 32px);
+}
+
+.cl-asking__left {
+  margin: var(--spacing-3) 0;
+  font-size: var(--font-size-sm);
   font-variant-numeric: tabular-nums;
-  font-weight: 500;
+  color: var(--color-text-secondary);
 }
 
 /* The languages (ADR 0072): the list under what opens it, then why one cannot be removed. */
@@ -6349,15 +6358,6 @@ body:has(.cl-voices-offer) .cl-update-card {
 .cl-languageuses__actions {
   display: flex;
   justify-content: flex-end;
-}
-
-/* « En français · Changer », in « Qui était là ? » (ADR 0072). */
-.cl-ask__language {
-  display: flex;
-  align-items: center;
-  gap: var(--spacing-2);
-  padding-top: var(--spacing-3);
-  border-top: 1px solid var(--color-border);
 }
 
 /* « Voir ce qui manque », in Réglages › Transcription: what it is, then its button. */
@@ -8872,4 +8872,184 @@ body:has(.cl-voices-offer) .cl-update-card {
 
 .cl-words[contenteditable] ::selection {
   background: color-mix(in srgb, var(--color-accent) 24%, transparent);
+}
+
+/* One or two engines (ADR 0100). « Quel moteur ? », at the first launch: two cards. */
+.cl-engines {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--spacing-3);
+}
+
+.cl-engine {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: var(--spacing-4);
+  border: 1px solid var(--color-border);
+  border-radius: 10px;
+  cursor: pointer;
+}
+
+.cl-engine:has(:checked) {
+  border-color: var(--color-accent);
+  box-shadow: 0 0 0 1px var(--color-accent);
+}
+
+.cl-engine:has(:focus-visible) {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 3px;
+}
+
+.cl-engine__radio {
+  position: absolute;
+  top: 18px;
+  right: 16px;
+  width: 18px;
+  height: 18px;
+  border: 1.5px solid var(--color-border-emphasized);
+  border-radius: 50%;
+}
+
+.cl-engine:has(:checked) .cl-engine__radio {
+  border: 5px solid var(--color-accent);
+}
+
+.cl-engine__head {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-2);
+  min-height: 22px;
+  padding-right: 24px;
+}
+
+.cl-engine__name {
+  font-family: var(--font-family-heading);
+  font-size: 17px;
+  font-weight: 500;
+}
+
+.cl-engine__reco {
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--color-accent) 10%, transparent);
+  color: var(--color-accent);
+  font-size: 12px;
+}
+
+.cl-engine__time {
+  display: flex;
+  flex-direction: column;
+}
+
+.cl-engine__time b {
+  font-family: var(--font-family-heading);
+  font-size: 30px;
+  font-weight: 500;
+  line-height: 1.15;
+  letter-spacing: -0.02em;
+}
+
+.cl-engine__time span {
+  color: var(--color-text-secondary);
+  font-size: 13px;
+}
+
+.cl-engine__marks {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  font-size: 14px;
+}
+
+.cl-engine__marks > span {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.cl-engine__marks > span > span {
+  display: flex;
+  gap: 4px;
+}
+
+.cl-engine__marks i {
+  width: 9px;
+  height: 9px;
+  border: 1.5px solid var(--color-border-emphasized);
+  border-radius: 50%;
+}
+
+.cl-engine__marks i[data-on] {
+  border-color: var(--color-accent);
+  background: var(--color-accent);
+}
+
+.cl-engine__foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: auto;
+  padding-top: var(--spacing-3);
+  border-top: 1px solid var(--color-border);
+}
+
+.cl-engine__foot b {
+  margin-left: auto;
+  font-family: var(--font-family-heading);
+  font-size: 20px;
+  font-weight: 400;
+}
+
+.cl-engine__with {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--color-accent);
+  font-size: 13px;
+}
+
+/* Réglages › Transcription, « Moteur »: the default one, beside the title. */
+.cl-enginedefault {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-3);
+}
+
+.cl-langcard[data-todo] {
+  border: 1.5px dashed var(--color-border-emphasized);
+  background: none;
+}
+
+.cl-langcard__act[data-main] {
+  color: var(--color-accent);
+  font-weight: 500;
+}
+
+/* « Retirer le moteur… ? »: what it changes, in figures. */
+.cl-enginefigs {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: var(--spacing-3);
+}
+
+.cl-enginefigs div {
+  display: flex;
+  flex-direction: column;
+  padding: 14px 16px;
+  border: 1px solid var(--color-border);
+  border-radius: 10px;
+}
+
+.cl-enginefigs b {
+  font-family: var(--font-family-heading);
+  font-size: 22px;
+  font-weight: 500;
+  letter-spacing: -0.02em;
+}
+
+.cl-enginefigs span {
+  color: var(--color-text-secondary);
+  font-size: 13px;
 }

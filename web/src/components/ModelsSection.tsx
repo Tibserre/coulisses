@@ -29,6 +29,7 @@ import {
   coveredByEverything,
   everythingMissing,
   lastModelsView,
+  onStepsChanged,
   stepsChanged,
 } from "../steps.ts";
 import {
@@ -101,6 +102,12 @@ export function ModelsSection({
   }, []);
   useEffect(() => {
     void load();
+    // Read elsewhere (an engine installed or removed above): the same reading here.
+    return onStepsChanged((next) => {
+      setUnreadable(null);
+      setView(next);
+      setActions(next.actions);
+    });
   }, [load]);
 
   // While something downloads: its progress, twice a second; the whole view again once it
@@ -397,7 +404,10 @@ export function ModelsSection({
                   {runningKnown > 0
                     ? `${Math.min(100, Math.round((runningDone / runningKnown) * 100))} % · `
                     : ""}
-                  les séances seront traitées une fois fini.
+                  {/* The other engine, or a language: the sessions do not wait for it. */}
+                  {view.readiness.ready
+                    ? "vos séances sont traitées pendant ce temps."
+                    : "les séances seront traitées une fois fini."}
                 </Text>
               </div>
               <div className="cl-disk__acts">

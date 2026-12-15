@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Text } from "@astryxdesign/core/Text";
 import { Button } from "@astryxdesign/core/Button";
 import { Check, PenLine, Star, TriangleAlert } from "lucide-react";
@@ -6,6 +6,8 @@ import { api, type Preview, type Rerun, type SessionDetail } from "../api.ts";
 import { formatClock } from "../format.ts";
 import { outlineRows } from "../outline.ts";
 import { lineSlides, processingDiscs, shownMinutes, stepValue } from "../processing.ts";
+import { engineOf } from "../engines.ts";
+import { useEngines } from "./Engines.tsx";
 import { RERUN_DOING } from "../versions.ts";
 import { KIND_LABEL } from "../transcript.ts";
 
@@ -89,18 +91,28 @@ function ProcessingTime({
     /** When the minutes shown last changed. */
     at: number;
   } | null>(null);
+  const [unread, setUnread] = useState(false);
+  const { engines } = useEngines(useCallback(() => setUnread(true), []));
+  // Nothing learned yet and the engine's own time on its way: no minutes to slide from.
+  // Unread: about ten minutes per hour, as before.
+  const timing =
+    engines === null && !unread && detail.stages.some((s) => detail.pace?.[s.stage as keyof typeof detail.pace] === undefined);
   const discs = processingDiscs(
     detail.stages,
     detail.source?.duration_s ?? null,
     shown.current,
     detail.pace,
+    undefined,
+    engineOf(engines ?? [], detail.session)?.minutes_per_audio_hour,
   );
   const was = shown.current?.minutes ?? null;
-  const minutes = shownMinutes(
-    was,
-    discs.minutesLeft,
-    shown.current ? (Date.now() - shown.current.at) / 1000 : Infinity,
-  );
+  const minutes = timing
+    ? null
+    : shownMinutes(
+        was,
+        discs.minutesLeft,
+        shown.current ? (Date.now() - shown.current.at) / 1000 : Infinity,
+      );
   // Said once where the minutes are heading, not at each step of their slide.
   const target =
     was === null || discs.minutesLeft === null ? minutes : Math.min(was, discs.minutesLeft);
@@ -114,9 +126,7 @@ function ProcessingTime({
   const sliding = lineSlides(line, discs.textRunning || discs.voicesRunning);
   const step = (share: number, running: boolean): StepState =>
     share >= 1 ? "done" : running || share > 0 ? "run" : "todo";
-  const say = detail.session.processing_starts_at
-    ? "Il attend les présents, juste au-dessus."
-    : queued
+  const say = queued
       ? "En file : un autre traitement passe d'abord."
       : discs.stalled
         ? `Une étape ne donne plus de nouvelles depuis un moment : elle s'est peut-être arrêtée. Le détail des étapes est ${rerun ? "dans « ⋯ › Versions… »" : "ci-dessous"}.`
@@ -142,8 +152,12 @@ function ProcessingTime({
       <span className="cl-sr-only" role="status">
         {heard}
       </span>
-      {minutes !== null && (
-        <div className="cl-time__big" data-words={discs.joining || undefined}>
+      {(minutes !== null || timing) && (
+        <div
+          className="cl-time__big"
+          data-words={discs.joining || undefined}
+          data-timing={timing || undefined}
+        >
           <div className="cl-time__layer" data-minutes aria-hidden={discs.joining}>
             <span className="cl-time__label">Il reste environ</span>
             <span className="cl-time__number" key={minutes}>

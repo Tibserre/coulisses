@@ -51,6 +51,8 @@ Aujourd'hui, le service tient un seul profil, fixé à son démarrage. Il le mon
 - **Seul le précis s'installe ou se retire**. Il ajoute environ 1,1 Go au rapide.
 - **Retirer le précis** fait du rapide le moteur par défaut. Le refus tient toujours tant qu'une séance pas encore traitée a choisi le précis.
 - **Ce que l'API donne pour chaque moteur** : s'il est installé, ce qu'il ajoute ou prend, et son temps par heure d'audio ; le moteur par défaut ; le moteur de la séance. Ce dernier se change pendant l'enregistrement et dans « Qui était là ? », jusqu'au début du traitement.
+- **À l'accueil**, « Quel moteur ? » remplace l'étape 2 de l'ADR 0079 (« Ce qu'il faut pour écouter »). Les étapes 4 et 5 suivent le choix.
+- **Les points sur trois** (autour d'une table, en visio, répliques courtes) viennent du moteur, comme son nom et son temps : l'interface ne les écrit pas. Tant qu'il ne les publie pas, la carte montre sa phrase.
 
 ## Précisé le 2026-12-14 : un moteur à mettre à jour
 L'utilisateur, cité par le Moteur : « il faut un état de moteur "mise à jour à faire" » ; « faut pousser vraiment à changer pour être à jour ». Le Moteur v1.16.0 le donne dans `readiness(profil)` (ADR 0102 du Moteur) :

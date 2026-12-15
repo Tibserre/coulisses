@@ -178,7 +178,7 @@ export type LineState =
  *  engine), else its downloads' progress, a failure said as the service says it. */
 export function lineState(
   line: ProgressLine,
-  view: ModelsView,
+  view: { readiness: Pick<ModelsView["readiness"], "missing"> },
   actions: ModelAction[],
 ): LineState {
   const lacking = new Set(

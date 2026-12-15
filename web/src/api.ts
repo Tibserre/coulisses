@@ -41,8 +41,33 @@ export interface Session {
   language: string;
   /** Changeable by PUT /langue while its text is not made; after, by « Refaire le texte ». */
   language_editable: boolean;
+  /** Its engine (ADR 0100); null: none chosen, the default one when it is queued. */
+  profile: string | null;
+  /** Changeable by PUT /moteur until its processing is taken; 409 after. */
+  profile_editable: boolean;
   /** What its queued processing waits for (ADR 0072), or null. */
   processing_waits_for: ProcessingWait | null;
+}
+
+/** One engine (ADR 0100), as `GET /api/moteurs` gives it; the shipped default first. */
+export interface Engine {
+  profile: string;
+  label: string;
+  summary: string;
+  /** The engine's order of magnitude. */
+  minutes_per_audio_hour: number;
+  default: boolean;
+  /** update: installed, with a newer version to fetch. */
+  state: "installed" | "to_install" | "update";
+  ready: boolean;
+  missing: MissingPiece[];
+  /** What it lacks, as announced. */
+  download_bytes: number;
+  /** What it takes, or would take, beyond the other engine. */
+  own_bytes: number;
+  removable: boolean;
+  /** What it is good at, out of 3; absent while the engine does not publish it. */
+  strengths?: { label: string; score: number }[] | null;
 }
 
 /** A queued processing waiting for a language's models, or for a language the engine no
@@ -1335,6 +1360,23 @@ export const api = {
   /** While its text is not made (`language_editable`); 409 after. */
   setSessionLanguage: (id: string, language: string) =>
     send<Session>("PUT", `${sessionPath(id)}/langue`, { langue: language }),
+  engines: () => getJson<Engine[]>("/api/moteurs"),
+  /** `to_replace`: damaged models, to remove first. */
+  installEngine: (profile: string) =>
+    send<{ started: ModelAction[]; to_replace: string[] }>(
+      "POST",
+      `/api/moteurs/${encodeURIComponent(profile)}/installer`,
+    ),
+  /** 409 while a session needs it, with the reason. */
+  removeEngine: (profile: string) =>
+    send<{ engines: Engine[]; kept_environments: string[] }>(
+      "POST",
+      `/api/moteurs/${encodeURIComponent(profile)}/retirer`,
+    ),
+  setDefaultEngine: (profile: string) =>
+    send<Engine[]>("PUT", "/api/reglages/moteur", { moteur: profile }),
+  setSessionEngine: (id: string, profile: string) =>
+    send<Session>("PUT", `${sessionPath(id)}/moteur`, { moteur: profile }),
   languages: () => getJson<Language[]>("/api/langues"),
   /** An import waiting for its people present: processed now (after PUT /presents, or
    *  without anybody). */

@@ -66,15 +66,16 @@ import {
   RerunRunning,
 } from "../components/ProcessingOutline.tsx";
 import { StageList } from "../components/StageList.tsx";
+import { useEngines } from "../components/Engines.tsx";
+import { engineOf } from "../engines.ts";
+import { SessionChips } from "../components/RecordingContext.tsx";
 import { AttendeesAsk } from "../components/AttendeesAsk.tsx";
 import {
   LanguageDownloadDialog,
-  LanguagePick,
   LanguageWait,
   SessionLanguage,
   useLanguages,
 } from "../components/Languages.tsx";
-import { labelOf, languageReady, languageWord, languageWorthShowing } from "../languages.ts";
 import {
   GiveToPanel,
   TranscriptView,
@@ -998,7 +999,8 @@ export function SessionPage({
               ) : (
                 <span />
               )}
-              {session && languages && (
+              {/* Asked below while it waits for who was there: not twice. */}
+              {session && languages && !session.processing_starts_at && (
                 <SessionLanguage
                   session={session}
                   languages={languages}
@@ -1366,13 +1368,8 @@ export function SessionPage({
               stopProblem={stopProblem}
               onAskStop={() => setMenuRequest("stop")}
               onAskDelete={() => setMenuRequest("session")}
-              onSaveAttendees={async (ids, unnamed) => {
-                try {
-                  await api.setAttendees(id, ids, unnamed);
-                } finally {
-                  await refresh();
-                }
-              }}
+              spaceName={sessionSpace?.name ?? "l'espace"}
+              onPeopleChanged={loadPeople}
               onLaunch={async () => {
                 await api.launch(id);
                 await refresh();
@@ -1815,55 +1812,6 @@ function RerunNotices({
   return <div className="cl-review__notice cl-review__notices">{notices}</div>;
 }
 
-/** « En français · Changer », in « Qui était là ? » (ADR 0072): the space's language, changed
- *  at once, the countdown left as it is. */
-function ImportLanguage({
-  session,
-  languages,
-  onChanged,
-  onDownload,
-}: {
-  session: Session;
-  languages: Language[];
-  onChanged: (session: Session) => void;
-  onDownload: (language: Language) => void;
-}) {
-  const [error, setError] = useState<string | null>(null);
-  const label = labelOf(languages, session.language);
-  return (
-    <div className="cl-ask__language">
-      <Text>{label ? `En ${languageWord(label)}` : "Langue plus prise en charge"}</Text>
-      <LanguagePick
-        languages={languages}
-        value={session.language}
-        title="Langue de la séance"
-        intro="Le compte à rebours continue : changer la langue ne le relance pas."
-        onPick={(l) =>
-          // Not here: chosen once its download is started; closed before, nothing changes.
-          languageReady(l)
-            ? api.setSessionLanguage(session.id, l.language).then(
-                (next) => {
-                  setError(null);
-                  onChanged(next);
-                },
-                (e: Error) => setError(e.message),
-              )
-            : onDownload(l)
-        }
-      >
-        <button type="button" className="cl-linkbtn">
-          Changer
-        </button>
-      </LanguagePick>
-      {error && (
-        <Text type="supporting" color="primary">
-          {error}
-        </Text>
-      )}
-    </div>
-  );
-}
-
 function ProcessingPanel({
   detail,
   finishing,
@@ -1871,7 +1819,8 @@ function ProcessingPanel({
   stopProblem,
   onAskStop,
   onAskDelete,
-  onSaveAttendees,
+  spaceName,
+  onPeopleChanged,
   onLaunch,
   transcriptError,
   onResume,
@@ -1891,8 +1840,9 @@ function ProcessingPanel({
   /** The confirmations of « ⋯ »: stop the processing (ADR 0070), delete the session. */
   onAskStop: () => void;
   onAskDelete: () => void;
-  /** An import waiting for its people present (ADR 0069): each change saved, then launched. */
-  onSaveAttendees: (ids: number[], unnamed: number | null) => Promise<void>;
+  spaceName: string;
+  /** A guest added while an import waits for its people present (ADR 0069). */
+  onPeopleChanged: () => Promise<void>;
   onLaunch: () => Promise<void>;
   transcriptError: string | null;
   onResume: (attendees?: number) => Promise<void>;
@@ -1905,6 +1855,13 @@ function ProcessingPanel({
   onLanguagesChanged: () => void;
 }) {
   const { session } = detail;
+  const [enginesError, setEnginesError] = useState<string | null>(null);
+  const { engines } = useEngines(setEnginesError);
+  const [choiceError, setChoiceError] = useState<string | null>(null);
+  const chosen = (next: Session) => {
+    setChoiceError(null);
+    onSessionChanged(next);
+  };
   const dev = useDevMode();
   const failed = session.job_state === "failed";
   const failedStage = detail.stages.find((s) => s.state === "failed");
@@ -1917,6 +1874,16 @@ function ProcessingPanel({
     finishing ||
     session.job_state === "queued" ||
     session.job_state === "running";
+  // Its engine is not on this Mac, the other is: never stuck (ADR 0100).
+  const fallback =
+    running &&
+    session.processing_waits_for &&
+    session.profile_editable &&
+    engineOf(engines ?? [], session)?.state === "to_install"
+      ? engines?.find((e) => e.ready)
+      : undefined;
+  const turning =
+    running && !session.processing_waits_for && !session.processing_starts_at;
   const attributed = detail.stages.some(
     (s) => s.stage === "attribute" && s.state === "succeeded",
   );
@@ -1949,8 +1916,24 @@ function ProcessingPanel({
     <main className="cl-processing">
       {/* Under the discs while they turn; here when there are none (on battery, waiting
           for a language, stopped). */}
-      {stopProblem && !(running && !session.processing_waits_for) && (
+      {stopProblem && !turning && (
         <StopNote problem={stopProblem} />
+      )}
+      {enginesError && !engines && running && !turning && (
+        <Banner
+          status="warning"
+          title="Les moteurs n'ont pas pu être lus"
+          description={enginesError}
+        />
+      )}
+      {choiceError && (
+        <Banner
+          status="error"
+          title="Refusé"
+          description={choiceError}
+          isDismissable
+          onDismiss={() => setChoiceError(null)}
+        />
       )}
       {gone && (
         <Banner
@@ -1967,20 +1950,21 @@ function ProcessingPanel({
           session={session}
           people={people}
           startsAt={session.processing_starts_at}
-          onSave={onSaveAttendees}
+          spaceName={spaceName}
+          onChanged={onSessionChanged}
+          onPeopleChanged={onPeopleChanged}
           onLaunch={onLaunch}
-          language={
-            languages &&
-            languageWorthShowing(languages, session.language) && (
-              <ImportLanguage
-                session={session}
-                languages={languages}
-                onChanged={onSessionChanged}
-                onDownload={onDownload}
-              />
-            )
-          }
-        />
+        >
+          <SessionChips
+            session={session}
+            languages={languages}
+            engines={engines}
+            intro="Le compte à rebours continue : changer la langue ne le relance pas."
+            onChanged={chosen}
+            onError={setChoiceError}
+            onDownload={onDownload}
+          />
+        </AttendeesAsk>
       )}
       {running && session.processing_waits_for && (
         <LanguageWait
@@ -1992,8 +1976,21 @@ function ProcessingPanel({
           onStopped={onLanguagesChanged}
         />
       )}
-      {running && !session.processing_waits_for && (
-        // Waiting for what this Mac lacks: the page is that, stopping stays in « … ».
+      {fallback && (
+        <div className="cl-asking__actions">
+          <Button
+            label={`Traiter avec le moteur ${fallback.label.toLocaleLowerCase("fr")}`}
+            clickAction={() =>
+              api
+                .setSessionEngine(session.id, fallback.profile)
+                .then(chosen, (e: Error) => setChoiceError(e.message))
+            }
+          />
+        </div>
+      )}
+      {turning && (
+        // Waiting for what this Mac lacks, or for who was there: the page is that, nothing
+        // runs yet; stopping stays in « … ».
         <ProcessingOutline detail={detail} stopProblem={stopProblem} onStop={onAskStop} />
       )}
       {failed && !gone && session.processing_stopped && (

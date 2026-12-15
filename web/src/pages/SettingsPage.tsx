@@ -23,6 +23,7 @@ import {
 import { ConnectorSection } from "../components/ConnectorSection.tsx";
 import { DayStepper } from "../components/DayStepper.tsx";
 import { ExportFolderSection } from "../components/ExportFolderSection.tsx";
+import { EnginesSection } from "../components/Engines.tsx";
 import { LanguagesSection } from "../components/LanguagesSection.tsx";
 import { ModelsSection } from "../components/ModelsSection.tsx";
 import { UpdatesSection } from "../components/UpdatesSection.tsx";
@@ -293,6 +294,7 @@ export function SettingsPage({
 
         {part === "transcription" && (
           <>
+            <EnginesSection onError={setError} />
             <ModelsSection
               onReplace={onReplace}
               onOpenFolder={() => void act(() => api.openFolder("modeles"))}

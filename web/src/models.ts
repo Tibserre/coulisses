@@ -275,8 +275,10 @@ export function quietRows(
   // A download that ended well says nothing more: the model is as sound as one installed
   // before (it no longer keeps its own row until the next launch).
   const quietLast = (row: ModelRow) => row.last === null || row.last.state === "done";
+  // Needed by the other engine only (ADR 0100): as much in use as the default one's.
+  const inUse = new Set(inventory.models.filter((m) => m.required).map((m) => m.key));
   const sound = (row: ModelRow) =>
-    row.required &&
+    (row.required || inUse.has(row.key)) &&
     row.state.kind === "installed" &&
     row.state.replacement === null &&
     quietLast(row);
@@ -287,7 +289,7 @@ export function quietRows(
     // Another language's model is said in « Langues » (installed, downloading, to add);
     // damaged or interrupted, it keeps its row here, with the space it takes.
     if (row.otherLanguage !== null && row.state.kind !== "altered" && row.state.kind !== "partial") continue;
-    if (!row.required && quietLast(row)) {
+    if (!row.required && !inUse.has(row.key) && quietLast(row)) {
       if (row.state.kind === "missing") continue; // not on the disk: nothing to say
       // Replaced by another (engine v1.10.0): an old one. An optional one keeps its row.
       if (row.state.kind === "installed" && row.state.replacement !== null && needed.has(row.purpose)) {

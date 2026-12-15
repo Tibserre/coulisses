@@ -41,26 +41,34 @@ export function useAttendees(
       count: number;
     },
   ) => {
-    if (!session) return;
+    if (!session) return Promise.resolve(false);
     const asked = make(latest.current);
     const next = attendeesOf(Math.max(0, asked.count), asked.ids);
     latest.current = { ids: next.ids, count: next.count };
     setShown(latest.current);
     waiting.current += 1;
-    queue.current = queue.current
-      .then(async () => {
+    const saved = queue.current.then(async () => {
+      try {
         onChanged(await api.setAttendees(session.id, next.ids, next.unnamed));
-      })
-      .catch((e: Error) => onError(e.message))
-      .finally(() => {
+        return true;
+      } catch (e) {
+        onError((e as Error).message);
+        return false;
+      } finally {
         waiting.current -= 1;
         if (waiting.current === 0) setSettled((n) => n + 1);
-      });
+      }
+    });
+    queue.current = saved.then(() => undefined);
+    return saved;
   };
   if (!session) return null;
   return {
     ids: shown.ids,
     count: shown.count,
+    /** What is shown saved, after the saves under way; false once refused (said). */
+    save: () => change((was) => was),
+    none: () => change(() => ({ ids: [], count: 0 })),
     more: () => change((was) => ({ ...was, count: was.count + 1 })),
     fewer: () => change(fewerAttendees),
     toggle: (id: number) => change((was) => toggleAttendee(was, id)),
@@ -153,6 +161,9 @@ export function AttendeesSheet({
   people,
   known = people,
   attendees,
+  past = false,
+  left,
+  error = null,
   onPeopleChanged,
   onError,
 }: {
@@ -164,6 +175,12 @@ export function AttendeesSheet({
   /** Everyone of the space, archived ones too: a name typed is never added twice. */
   known?: Person[];
   attendees: Attendees;
+  /** Over, not under way: « Qui était là ? ». */
+  past?: boolean;
+  /** What is left before the processing starts by itself: it goes on under the sheet. */
+  left?: string;
+  /** A refusal, said here: the page behind cannot be seen. */
+  error?: string | null;
   /** A guest added or made a member: the people read again. */
   onPeopleChanged: () => Promise<void>;
   onError: (message: string) => void;
@@ -238,7 +255,7 @@ export function AttendeesSheet({
   const close = () => onClose();
   return (
     <Dialog isOpen={isOpen} onOpenChange={(open) => !open && close()} width={580}>
-      <DialogHeader title="Qui est là ?" onOpenChange={close} />
+      <DialogHeader title={past ? "Qui était là ?" : "Qui est là ?"} onOpenChange={close} />
       <div className="cl-sheet">
         <div className="cl-sheet__count">
           <Counter attendees={attendees} size="md" />
@@ -246,7 +263,7 @@ export function AttendeesSheet({
         </div>
         <hr className="cl-sheet__rule" />
         <div className="cl-sheet__say">
-          <span className="cl-sheet__title">Dire qui est là</span>
+          <span className="cl-sheet__title">{past ? "Dire qui était là" : "Dire qui est là"}</span>
           <span className="cl-sheet__opt">facultatif</span>
         </div>
         <p className="cl-sheet__why">Les voix seront plus faciles à reconnaître ensuite.</p>
@@ -264,6 +281,11 @@ export function AttendeesSheet({
           busy={busy}
           onMakeMember={(p) => void makeMember(p)}
         />
+        {error && (
+          <p className="cl-onb__error" role="alert">
+            {error}
+          </p>
+        )}
         <div className="cl-sheet__foot">
           {said ? (
             <span role="status">
@@ -285,6 +307,7 @@ export function AttendeesSheet({
               {attendees.ids.length === 0
                 ? "Personne de nommé"
                 : `${plural(attendees.ids.length, "nommée", "nommées")} sur ${attendees.count}`}
+              {left && ` · ${left}`}
             </span>
           )}
           <Button label="Terminé" variant="primary" onClick={close} />
@@ -305,7 +328,8 @@ export function Counter({ attendees, size }: { attendees: Attendees; size: "md" 
           aria-label="Une personne de moins"
           disabled={attendees.count === 0}
           onClick={(e) => {
-            e.currentTarget.blur();
+            // Clicked: Space stays the recording's pause. From the keyboard, the focus stays.
+            if (e.detail > 0) e.currentTarget.blur();
             attendees.fewer();
           }}
         >
@@ -319,7 +343,8 @@ export function Counter({ attendees, size }: { attendees: Attendees; size: "md" 
           className="cl-counter__step"
           aria-label="Une personne de plus"
           onClick={(e) => {
-            e.currentTarget.blur();
+            // Clicked: Space stays the recording's pause. From the keyboard, the focus stays.
+            if (e.detail > 0) e.currentTarget.blur();
             attendees.more();
           }}
         >
@@ -329,6 +354,17 @@ export function Counter({ attendees, size }: { attendees: Attendees; size: "md" 
       <span className="cl-counter__cap">{attendees.count === 1 ? "présent" : "présents"}</span>
     </div>
   );
+}
+
+/** Who is named, and how many are not: « Marie, Paul · 2 sans nom ». */
+export function whoSaid(attendees: Attendees, people: Person[]): string {
+  const names = attendees.ids
+    .map((id) => people.find((p) => p.id === id)?.name)
+    .filter(Boolean)
+    .join(", ");
+  const unnamed = attendees.count - attendees.ids.length;
+  const rest = unnamed > 0 ? `${unnamed} sans nom` : "";
+  return [names, rest].filter(Boolean).join(" · ") || "Personne pour l'instant";
 }
 
 /** What a tile says on hover: its whole name when cut, then what its mark says. */

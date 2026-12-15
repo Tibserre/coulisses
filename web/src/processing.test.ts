@@ -107,6 +107,13 @@ test("the pace learned on this Mac comes first, then what the stage shows", () =
   );
 });
 
+test("with no history, the engine's own time is taken (ADR 0100)", () => {
+  const stages = [stage("transcribe", "pending"), stage("align", "pending"), stage("diarize", "pending")];
+  assert.equal(processingDiscs(stages, 7200, null, {}, undefined, 6).minutesLeft, 12);
+  // What this Mac learned still comes first.
+  assert.equal(processingDiscs(stages, 7200, null, { diarize: 10 }, undefined, 3).minutesLeft, 20);
+});
+
 test("a stage with no history keeps about ten minutes per hour", () => {
   const d = processingDiscs([stage("diarize", "pending")], 3600, null, { transcribe: 4 });
   assert.equal(d.minutesLeft, 10);
@@ -213,10 +220,9 @@ test("the wait for the people present is counted down, never below zero", async 
   assert.equal(secondsLeft("2026-10-29T10:01:40Z", now), 100);
   assert.equal(secondsLeft("2026-10-29T09:59:00Z", now), 0);
   assert.equal(secondsLeft("pas une date", now), 0);
-  assert.equal(waitLeft(100, 0), "Le traitement démarre seul dans 1 min 40, sans présents.");
-  assert.equal(waitLeft(120, 1), "Le traitement démarre seul dans 2 min, avec 1 présent.");
-  assert.equal(waitLeft(9, 3), "Le traitement démarre seul dans 9 s, avec 3 présents.");
-  assert.equal(waitLeft(0, 3), "Le traitement démarre.");
+  assert.equal(waitLeft(100), "Démarre seul dans 1:40");
+  assert.equal(waitLeft(9), "Démarre seul dans 0:09");
+  assert.equal(waitLeft(0), "Le traitement démarre.");
 });
 
 test("the people present are a number first, some of them named if wanted", async () => {
