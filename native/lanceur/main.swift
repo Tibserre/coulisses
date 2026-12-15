@@ -161,6 +161,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
     /// The service's alerts already notified, by session and key: each one once.
     var notified: Set<String> = []
     var askedNotifications = false
+    /// Keys of the purge notices shown, of those not shown, and of those whose showing the
+    /// service did not note: none rings or is logged again every minute.
+    var shownNotices: Set<String> = []
+    var refusedNotices: Set<String> = []
+    var unheardNotices: Set<String> = []
+    var noticeTimer: Timer?
+    var unreadNoticeLogged = false
     /// What the page reads (`notifications`): "allowed", "denied" or "unknown".
     var notificationStatus = "unknown"
     /// What the page reads (`systemAudio`, ADR 0077): "allowed", "denied" or "unknown".
@@ -188,6 +195,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
         setUpNotifications()
         readSystemAudioStatus()
         watchRecording()
+        watchPurgeNotice()
         // Sparkle asks its question (ADR 0040) in a window: woken by an assistant, not before
         // the user opens Coulisses. Once answered, it does what it does at any launch.
         if forConnector && UserDefaults.standard.object(forKey: "SUEnableAutomaticChecks") == nil {
@@ -219,8 +227,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
         shownOnce = true
         if updatesDeferred {
             updatesDeferred = false
-            startUpdates()
+            startUpdates()  // its long-waiting check included
             buildMenu()
+        } else {
+            showIfWaitingLong()  // skipped while hidden at launch
         }
         reminderWithdrawnUnlessShown()
     }
@@ -824,6 +834,11 @@ struct RecordingAlert: Decodable {
     let text: String
 }
 
+/// GET /api/conservation/avis: the purge notice to show, if any.
+struct PurgeNotice: Decodable {
+    let alert: RecordingAlert?
+}
+
 /// GET /api/enregistrement: what the menu bar needs (an older service has no `alert`).
 struct RecordingNow: Decodable {
     let session_id: String
@@ -871,7 +886,7 @@ extension AppDelegate: UNUserNotificationCenterDelegate {
         }
     }
 
-    /// Asked at the first recording, not at launch.
+    /// Asked at the first recording or the first purge notice, not at launch.
     func askNotificationsOnce() {
         guard !askedNotifications else { return }
         askedNotifications = true
@@ -990,6 +1005,96 @@ extension AppDelegate: UNUserNotificationCenterDelegate {
         ) { error in
             if let error { appendToLog("rappel non montré : \(error.localizedDescription)") }
         }
+    }
+
+    /// The notice before a session's audio is deleted: the service decides, this app shows it
+    /// (with its own icon) and says so, once. Not shown, it stays to show.
+    func watchPurgeNotice() {
+        pollPurgeNotice()
+        noticeTimer = Timer.scheduledTimer(withTimeInterval: 60, repeats: true) {
+            [weak self] _ in self?.pollPurgeNotice()
+        }
+    }
+
+    func pollPurgeNotice() {
+        guard !quitting else { return }
+        var request = URLRequest(url: base.appendingPathComponent("api/conservation/avis"))
+        request.timeoutInterval = 5
+        URLSession.shared.dataTask(with: request) { data, response, _ in
+            // No answer (starting, stopped) is said elsewhere; 404: a service without this route.
+            guard let code = (response as? HTTPURLResponse)?.statusCode, code != 404 else { return }
+            let notice = code == 200 ? data.flatMap { try? JSONDecoder().decode(PurgeNotice.self, from: $0) } : nil
+            DispatchQueue.main.async {
+                if let notice {
+                    self.unreadNoticeLogged = false
+                    if let alert = notice.alert { self.showPurgeNotice(alert) }
+                } else if !self.unreadNoticeLogged {
+                    self.unreadNoticeLogged = true
+                    appendToLog("préavis de suppression : réponse illisible du service (code \(code))")
+                }
+            }
+        }.resume()
+    }
+
+    func showPurgeNotice(_ alert: RecordingAlert) {
+        if shownNotices.contains(alert.key) {
+            acknowledgePurgeNotice(alert.key)  // shown, but the service did not hear it
+            return
+        }
+        // Read now: it may have changed in Réglages Système while this app was behind.
+        UNUserNotificationCenter.current().getNotificationSettings { settings in
+            let status = settings.authorizationStatus
+            DispatchQueue.main.async {
+                if status == .authorized || status == .provisional {
+                    self.addPurgeNotice(alert)
+                    return
+                }
+                // Woken by the connector, nothing opens (ADR 0065). Shown at a later reading,
+                // once allowed.
+                if status == .notDetermined && !self.hiddenForConnector { self.askNotificationsOnce() }
+                if self.refusedNotices.insert(alert.key).inserted {
+                    appendToLog("préavis non montré, notifications pas autorisées : \(alert.title)")
+                }
+            }
+        }
+    }
+
+    func addPurgeNotice(_ alert: RecordingAlert) {
+        let content = UNMutableNotificationContent()
+        content.title = alert.title
+        content.body = alert.text
+        content.sound = .default
+        UNUserNotificationCenter.current().add(
+            UNNotificationRequest(identifier: alert.key, content: content, trigger: nil)
+        ) { error in
+            DispatchQueue.main.async {
+                if let error {
+                    if self.refusedNotices.insert(alert.key).inserted {
+                        appendToLog("préavis non montré : \(error.localizedDescription)")
+                    }
+                    return
+                }
+                self.shownNotices.insert(alert.key)
+                self.acknowledgePurgeNotice(alert.key)
+            }
+        }
+    }
+
+    /// Lost, it is sent again at the next reading, which still gives this notice.
+    func acknowledgePurgeNotice(_ key: String) {
+        var request = URLRequest(url: base.appendingPathComponent("api/conservation/avis/montre"))
+        request.httpMethod = "POST"
+        request.timeoutInterval = 5
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try? JSONEncoder().encode(["key": key])
+        URLSession.shared.dataTask(with: request) { _, response, error in
+            let code = (response as? HTTPURLResponse)?.statusCode ?? 0
+            guard !(200..<300).contains(code) else { return }
+            DispatchQueue.main.async {
+                guard self.unheardNotices.insert(key).inserted else { return }
+                appendToLog("préavis montré, mais non noté : \(error?.localizedDescription ?? "code \(code)")")
+            }
+        }.resume()
     }
 
     /// Shown even when Coulisses is in front: the reminder is the point.
@@ -1237,6 +1342,31 @@ extension AppDelegate {
             else { return }
             updates = SPUStandardUpdaterController(
                 startingUpdater: true, updaterDelegate: self, userDriverDelegate: self)
+            // After the service had time to answer whether it records or processes.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 5) { [weak self] in self?.showIfWaitingLong() }
+        }
+
+        /// A version waiting since 7 days, or 7 days after « Me le rappeler plus tard »: at
+        /// launch, Sparkle's window opens by itself, even when the page shows its reminder, never
+        /// during a recording or a processing (ADR 0101). Only after the consent to look alone.
+        func waitedLong() -> Bool {
+            guard updates?.updater.automaticallyChecksForUpdates == true, let due = Waiting.due else { return false }
+            return due <= Date()
+        }
+
+        func showIfWaitingLong() {
+            let current = settings["CFBundleShortVersionString"] as? String ?? ""
+            if let waiting = Waiting.version, current.compare(waiting, options: .numeric) != .orderedAscending {
+                Waiting.clear()  // installed meanwhile
+            }
+            guard waitedLong() else { return }
+            // Checked again when shown: consent withdrawn or version skipped meanwhile; woken by
+            // an assistant, kept for when the window shows (windowShown).
+            let show = { [weak self] in
+                guard let self, !self.quitting, !self.hiddenForConnector, self.waitedLong() else { return }
+                self.updates?.checkForUpdates(nil)
+            }
+            if busyNow() == nil { show() } else { waitUntilIdle(then: show) }
         }
 
         func updatesMenuItem() -> NSMenuItem? {
@@ -1303,12 +1433,15 @@ extension AppDelegate {
         /// The updates' part of what the page reads (web/src/appBridge.ts).
         func updatesBridgeState() -> [String: Any]? {
             guard let updater = updates?.updater else { return nil }
-            return [
+            var state: [String: Any] = [
                 "ready": updateReady,
                 "automatic": updater.automaticallyChecksForUpdates,
                 "lastCheck": updater.lastUpdateCheckDate.map { ISO8601DateFormatter().string(from: $0) }
                     ?? NSNull(),
             ]
+            // The version waiting: the page's card shows once per version.
+            if updateReady, let version = Waiting.version { state["version"] = version }
+            return state
         }
 
         func refreshUpdatesState() { refreshBridge() }
@@ -1328,6 +1461,7 @@ extension AppDelegate {
             _ handleShowingUpdate: Bool, forUpdate update: SUAppcastItem, state: SPUUserUpdateState
         ) {
             installChosen = false
+            Waiting.found(update.displayVersionString)
             guard !handleShowingUpdate else { return }
             updateReady = true
             remindedLater = false
@@ -1343,6 +1477,8 @@ extension AppDelegate {
         ) {
             updateReady = choice == .dismiss
             remindedLater = choice == .dismiss
+            // An install that aborts leaves it waiting; one that succeeds is cleared at launch.
+            if choice == .dismiss { Waiting.remindLater() } else if choice == .skip { Waiting.clear() }
             installChosen = choice == .install
             refreshUpdatesState()
         }
@@ -1350,6 +1486,7 @@ extension AppDelegate {
         /// A check that finds nothing new (the version was installed meanwhile, or withdrawn
         /// from the appcast): nothing left to remind.
         func updaterDidNotFindUpdate(_ updater: SPUUpdater) {
+            Waiting.clear()
             updateReady = false
             remindedLater = false
             installChosen = false
@@ -1448,6 +1585,35 @@ extension AppDelegate {
             refreshUpdatesState()
         }
     }
+    /// Which version waits, since when, and when « Plus tard » brings it back (ADR 0101), kept
+    /// across launches.
+    enum Waiting {
+        static let delay: TimeInterval = 7 * 24 * 3600
+        static let defaults = UserDefaults.standard
+        static var version: String? { defaults.string(forKey: "versionEnAttente") }
+
+        /// When its window opens by itself: 7 days after it was first found, or after « Plus tard ».
+        static var due: Date? {
+            guard version != nil, let since = defaults.object(forKey: "versionEnAttenteDepuis") as? Date
+            else { return nil }
+            return defaults.object(forKey: "versionRappelee") as? Date ?? since.addingTimeInterval(delay)
+        }
+
+        static func found(_ found: String) {
+            guard found != version else { return }
+            defaults.set(found, forKey: "versionEnAttente")
+            defaults.set(Date(), forKey: "versionEnAttenteDepuis")
+            defaults.removeObject(forKey: "versionRappelee")
+        }
+
+        static func remindLater() { defaults.set(Date().addingTimeInterval(delay), forKey: "versionRappelee") }
+
+        static func clear() {
+            for key in ["versionEnAttente", "versionEnAttenteDepuis", "versionRappelee"] {
+                defaults.removeObject(forKey: key)
+            }
+        }
+    }
 #else
     extension AppDelegate {
         func startUpdates() {}
@@ -1458,6 +1624,7 @@ extension AppDelegate {
         func forgetReminder() {}
         func reminderWithdrawn() {}
         func reminderWithdrawnUnlessShown() {}
+        func showIfWaitingLong() {}
         func pageChanged() {}
     }
 #endif
