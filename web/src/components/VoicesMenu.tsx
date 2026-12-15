@@ -1,4 +1,5 @@
 import { useRef, useState } from "react";
+import { Badge } from "@astryxdesign/core/Badge";
 import { Popover } from "@astryxdesign/core/Popover";
 import { Tooltip } from "@astryxdesign/core/Tooltip";
 import { Check, User, X } from "lucide-react";
@@ -277,8 +278,8 @@ export function VoicesMenu({
         content={
           <ul className="cl-spacepick" aria-label="Les voix de la séance">
             {asked.length > 0 && (
-              <li className="cl-linevoices__title" aria-hidden>
-                Reconnues
+              <li className="cl-linevoices__title">
+                Reconnues <Badge label="Bêta" />
               </li>
             )}
             {asked.map(ask)}

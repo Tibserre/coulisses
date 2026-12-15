@@ -7793,6 +7793,12 @@ button.cl-tree__more:hover {
   animation: cl-voices-offer-in 400ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
+.cl-voices-offer__head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+}
+
 .cl-voices-offer__title {
   font-family: var(--font-family-heading);
   font-size: 18px;

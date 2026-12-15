@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { Badge } from "@astryxdesign/core/Badge";
 import { Banner } from "@astryxdesign/core/Banner";
 import { Button } from "@astryxdesign/core/Button";
 import { Heading } from "@astryxdesign/core/Heading";
@@ -171,7 +172,9 @@ function SpaceDetail({
       <SpaceLanguage space={space} attempt={attempt} onError={onError} />
 
       <section className="cl-space__section">
-        <Heading level={3}>Voix</Heading>
+        <Heading level={3}>
+          Voix <Badge label="Bêta" />
+        </Heading>
         <Switch
           label="Reconnaître les voix d'une séance à l'autre"
           description="Activé, Coulisses reconnaît les voix déjà nommées et propose leur nom (« C'est Marie ? ») : c'est toujours vous qui confirmez. Désactivé, les voix ne sont jamais comparées d'une séance à l'autre et on les nomme à chaque séance."

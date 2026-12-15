@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { Badge } from "@astryxdesign/core/Badge";
 import { Button } from "@astryxdesign/core/Button";
 import { api, type Person, type Space, type Speaker } from "../api.ts";
 import { libraryChanged } from "../library.ts";
@@ -41,12 +42,15 @@ export function VoicesOffer({
     <section
       className="cl-voices-offer"
       role="dialog"
-      aria-label="Reconnaître ces voix la prochaine fois ?"
+      aria-label="Reconnaître ces voix la prochaine fois ? (bêta)"
     >
-      <span className="cl-faces">
-        {voices.slice(0, 4).map((v) => (
-          <VoiceFace key={v.label} voice={v} people={people} size="md" />
-        ))}
+      <span className="cl-voices-offer__head">
+        <span className="cl-faces">
+          {voices.slice(0, 4).map((v) => (
+            <VoiceFace key={v.label} voice={v} people={people} size="md" />
+          ))}
+        </span>
+        <Badge label="Bêta" />
       </span>
       <b className="cl-voices-offer__title">Reconnaître ces voix la prochaine fois ?</b>
       <p className="cl-voices-offer__text">

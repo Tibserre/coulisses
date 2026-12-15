@@ -6,6 +6,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { Badge } from "@astryxdesign/core/Badge";
 import { Banner } from "@astryxdesign/core/Banner";
 import { Button } from "@astryxdesign/core/Button";
 import { Heading } from "@astryxdesign/core/Heading";
@@ -1196,6 +1197,7 @@ export function SessionPage({
                         ? `C'est aussi ${askOne.person.name} ?`
                         : `C'est ${askOne.person.name} ?`}
                     </span>
+                    <Badge label="Bêta" />
                     <YesNo
                       name={askOne.person.name}
                       merge={askOne.merge}
@@ -1209,6 +1211,7 @@ export function SessionPage({
                     <span className="cl-voices__question">
                       {whoAsk(together.map((r) => r.person.name))}
                     </span>
+                    <Badge label="Bêta" />
                     <Button
                       size="sm"
                       label="Une par une"
