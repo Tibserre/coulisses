@@ -428,6 +428,7 @@ const engine = (profile: string, more: Partial<Engine>): Engine => ({
   label: profile,
   summary: "",
   minutes_per_audio_hour: 6,
+  minutes_measured: false,
   default: false,
   state: "update",
   ready: false,

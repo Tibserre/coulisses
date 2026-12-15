@@ -60,8 +60,8 @@ export interface Engine {
   /** Learned from this Mac's first processings with this engine (reruns apart, ADR 0100);
    *  the engine's own order of magnitude until then. */
   minutes_per_audio_hour: number;
-  /** The time above comes from this Mac's processings. */
-  minutes_measured?: boolean;
+  /** The time above comes from this Mac's processings, not the engine's figure. */
+  minutes_measured: boolean;
   default: boolean;
   /** update: installed, with a newer version to fetch. */
   state: "installed" | "to_install" | "update";
