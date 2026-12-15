@@ -156,6 +156,54 @@ export function rememberSpace(id: number): void {
   }
 }
 
+/** The space the side column shows (ADR 0106), this browser only. */
+const COLUMN_KEY = "coulisses.colonne.espace";
+
+export function rememberedColumn(): number | null {
+  try {
+    const id = Number(localStorage.getItem(COLUMN_KEY));
+    return Number.isInteger(id) && id > 0 ? id : null;
+  } catch {
+    return null;
+  }
+}
+
+export function rememberColumn(id: number): void {
+  try {
+    localStorage.setItem(COLUMN_KEY, String(id));
+  } catch {
+    // Not remembered: the column shows the latest session's space next time.
+  }
+}
+
+/** The column follows what is open (a session, a space's page, even archived); else the
+ *  space it showed last, if it still exists; else where a recording would start. */
+export function columnSpace(
+  spaces: Pick<Space, "id" | "archived">[],
+  latestFirst: Pick<Session, "space_id">[],
+  followed: number | null,
+  remembered: number | null,
+): number | null {
+  return (
+    spaces.find((s) => s.id === followed)?.id ??
+    spaces.find((s) => s.id === remembered)?.id ??
+    startSpace(spaces, latestFirst, null)
+  );
+}
+
+/** Where « Nouvelle note » records off a session (ADR 0106): the space the column shows,
+ *  if open; else the space chosen last, the latest session's, or the first open one. */
+export function noteSpace(
+  spaces: Pick<Space, "id" | "archived">[],
+  latestFirst: Pick<Session, "space_id">[],
+  shown: number | null,
+  chosen: number | null,
+): number | null {
+  return spaces.some((s) => s.id === shown && !s.archived)
+    ? shown
+    : startSpace(spaces, latestFirst, chosen);
+}
+
 /** Where a session started from the home page (its button, or ⌘N) goes: the space chosen
  *  there, if still open; else the latest session's; else the first open one. */
 export function startSpace(

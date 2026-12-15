@@ -15,6 +15,8 @@ export interface UpdatesState {
    *  otherwise Sparkle opens its own window, as before. It may stay true during a recording:
    *  the click is then refused by the app, said in French. */
   ready: boolean;
+  /** The version waiting, as the app names it; null when it does not say. */
+  version: string | null;
 }
 
 /** The event the app sends on the page when its updates' state changes. */
@@ -53,6 +55,7 @@ export function appUpdates(win: unknown = globalThis): Updates | null {
       automatic: given.automatic === true,
       lastCheck: typeof given.lastCheck === "string" ? given.lastCheck : null,
       ready: given.ready === true,
+      version: typeof given.version === "string" && given.version ? given.version : null,
     },
     setAutomatic: (on) =>
       messages.postMessage({ action: "mises-a-jour-automatiques", value: on }),
@@ -65,10 +68,18 @@ export function appUpdates(win: unknown = globalThis): Updates | null {
 /** Whether a new version waits for a click, for a frame that stays mounted (ADR 0051): it
  *  announces the reminder once when mounted and withdraws it when unmounted, so a version
  *  found meanwhile is never shown nowhere; then it follows the app's event. */
-export function useUpdateReady(): boolean {
-  const [ready, setReady] = useState(() => appUpdates()?.state.ready ?? false);
+export function useUpdateReady(): { ready: boolean; version: string | null } {
+  const now = () => {
+    const state = appUpdates()?.state;
+    return { ready: state?.ready ?? false, version: state?.version ?? null };
+  };
+  const [ready, setReady] = useState(now);
   useEffect(() => {
-    const read = () => setReady(appUpdates()?.state.ready ?? false);
+    const read = () =>
+      setReady((was) => {
+        const is = now();
+        return is.ready === was.ready && is.version === was.version ? was : is;
+      });
     window.addEventListener(UPDATES_CHANGED, read);
     appUpdates()?.announceReminder(true);
     read();
@@ -78,6 +89,49 @@ export function useUpdateReady(): boolean {
     };
   }, []);
   return ready;
+}
+
+/** The card that says a new version is ready shows once per version: set aside by
+ *  « Plus tard », the cross or « Mettre à jour », it does not come back for that one. */
+const CARD_KEY = "coulisses.carte-mise-a-jour";
+
+// shortcut: while the app does not name the version, set aside for this launch only
+// (sessionStorage); once it does (relay to Distribution), for that version for good.
+// Storage blocked or full: the card is set aside for this page only, and shows again later.
+function readSetAside(version: string | null): string | null {
+  try {
+    return (version ? window.localStorage : window.sessionStorage).getItem(CARD_KEY);
+  } catch {
+    return null;
+  }
+}
+
+function writeSetAside(version: string | null, key: string): void {
+  try {
+    (version ? window.localStorage : window.sessionStorage).setItem(CARD_KEY, key);
+  } catch {
+    // See above: kept in the page's state only.
+  }
+}
+
+export function cardDue(ready: boolean, version: string | null, setAside: string | null): boolean {
+  return ready && setAside !== (version ?? "?");
+}
+
+export function useUpdateCard(
+  ready: boolean,
+  version: string | null,
+): { shown: boolean; setAside: () => void } {
+  const [setAsideAs, setSetAsideAs] = useState(() => readSetAside(version));
+  useEffect(() => setSetAsideAs(readSetAside(version)), [version]);
+  return {
+    shown: cardDue(ready, version, setAsideAs),
+    setAside: () => {
+      const key = version ?? "?";
+      writeSetAside(version, key);
+      setSetAsideAs(key);
+    },
+  };
 }
 
 /** Whether macOS lets the app in the Dock show its notifications (the recording's alerts,
