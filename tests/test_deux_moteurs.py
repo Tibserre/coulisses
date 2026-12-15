@@ -380,6 +380,7 @@ def test_an_update_to_make_says_what_it_takes_replaces_and_since_when(
     assert found["state"] == "update" and not found["ready"]
     assert found["download_bytes"] == 3000  # one piece two stages lack: counted once
     assert found["replaced"] == [{"name": "ancien", "size_bytes": 2000}]
+    assert found["freed_bytes"] == 2000
     since = found["update_since"]
     assert since is not None and engines(client)["precis"]["update_since"] == since
 
@@ -392,12 +393,31 @@ def test_an_update_to_make_says_what_it_takes_replaces_and_since_when(
     assert found["state"] == "installed" and found["update_since"] is None
 
 
+def test_the_sessions_waiting_for_the_update_are_counted(
+    client: TestClient, data: DataDir, store: Store, recording: Path
+) -> None:
+    for _ in range(3):
+        import_(client, recording)
+    store.models = {"propre", "ancien"}
+
+    def wait(conn: sqlite3.Connection) -> None:
+        for job_id, model in ((1, "commun"), (2, "commun"), (3, "aligneur-anglais")):
+            waits = jobs.WaitsFor(reason="model_missing", language="fr", missing_models=[model])
+            jobs.set_waits(conn, job_id, waits, language="fr", profile="precis")
+
+    with_db(data, wait)
+    found = engines(client)
+    # The third only lacks its language; no session chose the other engine.
+    assert (found["precis"]["waiting_sessions"], found["rapide"]["waiting_sessions"]) == (2, 0)
+
+
 def test_a_model_of_an_old_revision_still_runs_and_says_what_to_replace(
     client: TestClient, store: Store
 ) -> None:
     store.outdated = ("commun",)
     found = engines(client)["precis"]
     assert found["state"] == "update" and found["ready"] and found["outdated"] == ["commun"]
+    assert (found["download_bytes"], found["freed_bytes"]) == (3000, 3000)
     asked = client.post("/api/moteurs/precis/installer").json()
     assert asked == {"started": [], "to_replace": ["commun"]}
 
