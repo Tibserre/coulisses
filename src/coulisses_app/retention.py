@@ -22,11 +22,8 @@ import os
 import re
 import shutil
 import sqlite3
-import subprocess
-import sys
 import threading
 import time
-from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Literal
@@ -42,6 +39,8 @@ log = logging.getLogger(__name__)
 
 RETENTION_KEY = "conservation_jours"
 NOTICE_KEY = "preavis_jours"
+SHOWN_KEY = "preavis_montre"
+"""Up to when the announcements and reminders were shown by macOS (`purge_alert`)."""
 DEFAULT_RETENTION_DAYS = 90
 DEFAULT_NOTICE_DAYS = 7
 MAX_RETENTION_DAYS = 90
@@ -153,6 +152,14 @@ def _parse(iso: str) -> datetime:
 
 def _iso(when: datetime) -> str:
     return when.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _mark(when: datetime) -> str:
+    """When a purge is announced or reminded: to the microsecond, so that two checks within
+    one second are two alerts.
+    shortcut: a clock set back hides the alerts until it catches up (the banner stays); keep
+    a counter if it ever happens."""
+    return when.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
 
 
 def _processed(conn: sqlite3.Connection, session_id: str) -> bool:
@@ -676,7 +683,7 @@ class Announcement(BaseModel):
 
 class CheckResult(BaseModel):
     announced: list[Announcement]
-    """Purges announced by this check, or reminded a second time (to notify)."""
+    """Purges announced by this check, or reminded a second time."""
     purged: list[str]
     problems: list[str]
 
@@ -694,17 +701,39 @@ def check(data: DataDir, now: datetime | None = None) -> CheckResult:
         ).fetchall()
         announced: list[Announcement] = []
         due: list[tuple[str, str]] = []
-        for row in rows:
-            if not _processed(conn, row["id"]):
-                continue
-            if row["purge_announced_at"] is None:
-                if _due(row, settings) - now <= timedelta(days=settings.notice_days):
-                    with conn:
+        # All at once: they share their time, which is what `purge_alert` is shown up to.
+        with conn:
+            for row in rows:
+                if not _processed(conn, row["id"]):
+                    continue
+                if row["purge_announced_at"] is None:
+                    if _due(row, settings) - now <= timedelta(days=settings.notice_days):
                         conn.execute(
                             "UPDATE session SET purge_announced_at = ? WHERE id = ?",
-                            (_iso(now), row["id"]),
+                            (_mark(now), row["id"]),
                         )
-                    when = max(_due(row, settings), now + timedelta(days=settings.notice_days))
+                        when = max(_due(row, settings), now + timedelta(days=settings.notice_days))
+                        announced.append(
+                            Announcement(
+                                session_id=row["id"],
+                                title=row["title"],
+                                recorded_at=row["recorded_at"],
+                                purge_on=_iso(when),
+                            )
+                        )
+                    continue
+                when = _purge_on(row, settings)
+                if when <= now:
+                    due.append((row["id"], _name(row)))
+                elif (
+                    row["purge_reminded_at"] is None
+                    and SECOND_REMINDER_DAYS in settings.reminder_days[1:]
+                    and when - now <= timedelta(days=SECOND_REMINDER_DAYS)
+                ):
+                    conn.execute(
+                        "UPDATE session SET purge_reminded_at = ? WHERE id = ?",
+                        (_mark(now), row["id"]),
+                    )
                     announced.append(
                         Announcement(
                             session_id=row["id"],
@@ -713,28 +742,6 @@ def check(data: DataDir, now: datetime | None = None) -> CheckResult:
                             purge_on=_iso(when),
                         )
                     )
-                continue
-            when = _purge_on(row, settings)
-            if when <= now:
-                due.append((row["id"], _name(row)))
-            elif (
-                row["purge_reminded_at"] is None
-                and SECOND_REMINDER_DAYS in settings.reminder_days[1:]
-                and when - now <= timedelta(days=SECOND_REMINDER_DAYS)
-            ):
-                with conn:
-                    conn.execute(
-                        "UPDATE session SET purge_reminded_at = ? WHERE id = ?",
-                        (_iso(now), row["id"]),
-                    )
-                announced.append(
-                    Announcement(
-                        session_id=row["id"],
-                        title=row["title"],
-                        recorded_at=row["recorded_at"],
-                        purge_on=_iso(when),
-                    )
-                )
     finally:
         conn.close()
     purged: list[str] = []
@@ -751,8 +758,7 @@ def check(data: DataDir, now: datetime | None = None) -> CheckResult:
             # next check, and said (P8).
             problems.append(f"Purge de l'audio de {name} : {exc}")
         except Exception as exc:
-            # Anything else stops this purge only: the announcements of this check are
-            # already marked and must still be notified; retried at the next check (P8).
+            # Anything else stops this purge only, retried at the next check (P8).
             log.exception("purge of %s failed: %s", session_id, exc)
             problems.append(
                 f"Purge de l'audio de {name} : erreur inattendue (le détail est dans le "
@@ -850,36 +856,71 @@ def _backup_day(path: Path) -> str:
 # -- telling the user -----------------------------------------------------------------------
 
 
-def notify(announced: list[Announcement], run: Callable[[list[str]], object] | None = None) -> None:
-    """A macOS notification for the purges just announced or reminded (the banner says it
-    too). A notification that cannot be shown is logged; the banner stays."""
-    if not announced or sys.platform != "darwin":
-        return
-    count = len(announced)
-    days = {a.purge_on[:10] for a in announced}
-    first = min(days)
-    text = (
-        f"L'audio d'une séance sera supprimé le {_day(first)}."
-        if count == 1
-        else f"L'audio de {count} séances sera supprimé à partir du {_day(first)}."
-    ) + " Ouvrez Coulisses pour le garder ou prolonger."
-    command = [
-        "osascript",
-        "-e",
-        "on run argv",
-        "-e",
-        'display notification (item 1 of argv) with title "Coulisses"',
-        "-e",
-        "end run",
-        text,
-    ]
+class PurgeAlert(BaseModel):
+    """The macOS notification to show, in French (ADR 0029). `key` stays the same until a purge
+    is announced or reminded again."""
+
+    key: str
+    title: str
+    text: str
+
+
+def purge_alert(data: DataDir) -> PurgeAlert | None:
+    """The purges announced or reminded and not shown yet, in one notification that names no
+    session. The app in the Dock shows it, then says so (`purge_alert_shown`); until then it stays
+    to show. The banner does not depend on it."""
+    conn = connect(data)
     try:
-        if run is not None:
-            run(command)
-        else:
-            subprocess.run(command, check=True, timeout=10)
-    except (OSError, subprocess.SubprocessError) as exc:
-        log.warning("purge notification not shown: %s", exc)
+        settings = get_settings(conn)
+        told = [
+            (max(r["purge_announced_at"], r["purge_reminded_at"] or ""), _purge_on(r, settings))
+            for r in conn.execute(
+                "SELECT * FROM session WHERE keep_audio = 0 AND audio_removed_at IS NULL"
+                " AND purge_announced_at IS NOT NULL"
+            )
+        ]
+        shown = _shown_up_to(conn)
+    finally:
+        conn.close()
+    left = [(at, when) for at, when in told if at > shown]
+    if not left:
+        return None
+    count = len(left)
+    first = _day(_iso(min(when for _, when in left)))
+    return PurgeAlert(
+        key=max(at for at, _ in left),
+        title="Audio bientôt supprimé",
+        text=(
+            f"L'audio d'une séance sera supprimé le {first}."
+            if count == 1
+            else f"L'audio de {count} séances sera supprimé à partir du {first}."
+        )
+        + " Ouvrez Coulisses pour le garder ou prolonger.",
+    )
+
+
+def purge_alert_shown(data: DataDir, key: str, now: datetime | None = None) -> None:
+    """The alert `key` was shown: what it covered is not shown again. Raises `ValueError`
+    for a key that is not one, or of a time to come (it would silence the next alerts)."""
+    if key not in (_iso(_parse(key)), _mark(_parse(key))):  # seconds: an earlier version
+        raise ValueError(f"Not an alert: {key}")
+    if _parse(key) > (now or datetime.now(UTC)):
+        raise ValueError(f"An alert to come: {key}")
+    conn = connect(data)
+    try:
+        with conn:
+            conn.execute(
+                "INSERT INTO app_setting (key, value) VALUES (?, ?) ON CONFLICT (key)"
+                " DO UPDATE SET value = max(value, excluded.value)",  # a late answer
+                (SHOWN_KEY, json.dumps(key)),
+            )
+    finally:
+        conn.close()
+
+
+def _shown_up_to(conn: sqlite3.Connection) -> str:
+    row = conn.execute("SELECT value FROM app_setting WHERE key = ?", (SHOWN_KEY,)).fetchone()
+    return str(json.loads(row[0])) if row else ""
 
 
 def _day(iso_date: str) -> str:
@@ -903,18 +944,11 @@ def _day(iso_date: str) -> str:
 
 class Watcher:
     """Checks the purges at start, then every hour, in a background thread; a coming purge
-    is notified twice: when announced, then `SECOND_REMINDER_DAYS` before."""
+    is told twice (`purge_alert`): when announced, then `SECOND_REMINDER_DAYS` before."""
 
-    def __init__(
-        self,
-        data: DataDir,
-        *,
-        every_s: float = 3600.0,
-        notifier: Callable[[list[Announcement]], None] = notify,
-    ) -> None:
+    def __init__(self, data: DataDir, *, every_s: float = 3600.0) -> None:
         self.data = data
         self.every_s = every_s
-        self.notifier = notifier
         self.problems: list[str] = []
         """What the last check could not do (shown in the settings, P8)."""
         self._stop = threading.Event()
@@ -937,7 +971,6 @@ class Watcher:
 
     def _run(self) -> CheckResult:
         result = check(self.data)
-        self.notifier(result.announced)
         for session_id in result.purged:
             log.info("audio of %s purged (retention)", session_id)
         self.problems = result.problems

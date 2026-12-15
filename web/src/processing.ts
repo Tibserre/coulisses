@@ -89,7 +89,8 @@ function stageMinutes(
 
 /** `before`: the shares shown until now, for this session. A disc never goes back: when
  *  the engine starts a new phase from zero, it waits where it was. `pace`: learned on
- *  this Mac, by stage; absent: `perHour`, the engine's own order of magnitude (ADR 0100). */
+ *  this Mac, by stage; absent: `perHour`, the engine's time per hour as Settings show it (learned
+ *  from its first processings, else its own order of magnitude; ADR 0100). */
 export function processingDiscs(
   stages: StageView[],
   durationS: number | null,

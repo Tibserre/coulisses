@@ -305,3 +305,13 @@ test("a counter turns only the digits that changed, a digit fewer included", () 
   assert.deepEqual(rollDigits(9, 10), [{ now: "", was: "1" }, { now: "9", was: "0" }]);
   assert.deepEqual(rollDigits(7, 7), [{ now: "7", was: "7" }]);
 });
+
+test("a stage with no history of its kind takes the engine's time per hour", () => {
+  const rerun = [stage("transcribe", "pending"), stage("align", "pending"), stage("diarize", "succeeded"), stage("attribute", "pending")];
+  const slow = processingDiscs(rerun, 3600, null, {}, 0, 12).minutesLeft ?? NaN;
+  const fast = processingDiscs(rerun, 3600, null, {}, 0, 6).minutesLeft ?? NaN;
+  assert.ok(Math.abs(slow - 2 * fast) < 1e-9, `${slow} ≠ 2 × ${fast}`);
+  // A stage that has its own history keeps it, whatever the engine's time.
+  const learned = { transcribe: 3, align: 1, attribute: 0 };
+  assert.equal(processingDiscs(rerun, 3600, null, learned, 0, 12).minutesLeft, processingDiscs(rerun, 3600, null, learned, 0, 6).minutesLeft);
+});

@@ -9,6 +9,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
+from fastapi.testclient import TestClient
 
 from coulisses_app import corrections, jobs, retention, sessions, versions
 from coulisses_app.api import create_app
@@ -260,32 +261,91 @@ def test_a_shorter_delay_is_announced_again_from_now(data: DataDir, recording: P
     assert retention.check(data, NOW + timedelta(days=2)).purged == []
 
 
-def test_the_notification_names_no_session_and_failures_are_logged() -> None:
-    sent: list[list[str]] = []
-    coming = [
-        retention.Announcement(
-            session_id="a", title="Secret", recorded_at="x", purge_on="2026-10-14T12:00:00Z"
-        )
-    ]
-    retention.notify(coming, run=sent.append)
-    if sent:  # macOS only
-        assert sent[0][0] == "osascript"
-        assert sent[0][-1].startswith("L'audio d'une séance sera supprimé le 14 octobre.")
-        assert "Secret" not in sent[0][-1]
+def test_a_purge_is_shown_once_when_announced_then_once_when_reminded(
+    data: DataDir, recording: Path
+) -> None:
+    session_id = processed(data, recording)
+    entered(data, session_id, days_ago=85)
+    assert retention.purge_alert(data) is None
+    retention.check(data, NOW)
+    found = retention.purge_alert(data)
+    assert found is not None and found == retention.purge_alert(data)  # nobody showed it: it stays
+    assert found.text.startswith("L'audio d'une séance sera supprimé le 14 octobre.")
+    retention.purge_alert_shown(data, found.key, NOW)
+    retention.check(data, NOW + timedelta(hours=1))
+    assert retention.purge_alert(data) is None
 
-    def failing(_: list[str]) -> None:
-        raise OSError("pas d'osascript")
+    later = NOW + timedelta(days=5)
+    retention.check(data, later)
+    reminder = retention.purge_alert(data)
+    assert reminder is not None and reminder.key != found.key
+    retention.purge_alert_shown(data, reminder.key, later)
+    retention.purge_alert_shown(data, found.key, later)  # a late answer brings nothing back
+    assert retention.purge_alert(data) is None
 
-    retention.notify(coming, run=failing)  # logged, never raised
+
+def test_one_notice_for_all_that_was_not_shown(data: DataDir, recording: Path) -> None:
+    first, second = processed(data, recording), processed(data, recording)
+    entered(data, first, days_ago=85)
+    retention.check(data, NOW)
+    before = retention.purge_alert(data)
+    assert before is not None
+    entered(data, second, days_ago=85)
+    later = NOW + timedelta(hours=1)
+    retention.check(data, later)
+    both = retention.purge_alert(data)
+    assert both is not None and "2 séances" in both.text
+    retention.purge_alert_shown(data, before.key, later)  # the first one only was shown
+    left = retention.purge_alert(data)
+    assert left is not None and "une séance" in left.text
+    retention.keep_audio(data, second, True)  # nothing to say any more
+    assert retention.purge_alert(data) is None
 
 
-def test_the_watcher_notifies_what_it_announces(data: DataDir, recording: Path) -> None:
+def test_two_checks_within_one_second_are_two_alerts(data: DataDir, recording: Path) -> None:
+    """Two quick clicks on the delay, the first alert read between them."""
+    first, second = processed(data, recording), processed(data, recording)
+    entered(data, first, days_ago=85)
+    entered(data, second, days_ago=50)
+
+    def choose(days: int, now: datetime) -> None:
+        conn = connect(data)
+        try:
+            retention.set_settings(conn, days, 7)
+        finally:
+            conn.close()
+        retention.check(data, now)
+
+    choose(90, NOW)
+    read = retention.purge_alert(data)
+    choose(30, NOW + timedelta(milliseconds=300))
+    assert read is not None
+    retention.purge_alert_shown(data, read.key, NOW + timedelta(seconds=1))
+    left = retention.purge_alert(data)
+    assert left is not None and "2 séances" in left.text
+
+
+def test_the_app_reads_the_notice_and_says_it_was_shown(data: DataDir, recording: Path) -> None:
     session_id = processed(data, recording)
     entered(data, session_id, days_ago=200)
-    told: list[list[retention.Announcement]] = []
-    watcher = retention.Watcher(data, notifier=told.append)
-    watcher.run_once()
-    assert [[a.session_id for a in batch] for batch in told] == [[session_id]]
+    retention.Watcher(data).run_once()
+
+    def service() -> TestClient:
+        return local_client(
+            create_app(data, FAKE_CHAIN, profile="essai", processor=None, web_dir=None)
+        )
+
+    client = service()
+    route = "/api/conservation/avis"
+    alert = client.get(route).json()["alert"]
+    assert set(alert) == {"key", "title", "text"}
+    for wrong in ("", "n'importe quoi", "2999-01-01T00:00:00Z"):
+        assert client.post(f"{route}/montre", json={"key": wrong}).status_code == 422
+    assert client.get(route).json()["alert"] == alert
+    for _ in range(2):
+        assert client.post(f"{route}/montre", json={"key": alert["key"]}).status_code == 204
+    assert service().get(route).json() == {"alert": None}  # even started again
+    assert [c.session_id for c in retention.coming(data)] == [session_id]  # the banner stays
 
 
 def test_the_service_keeps_extends_removes_and_lists(data: DataDir, recording: Path) -> None:
@@ -461,7 +521,7 @@ def test_the_watcher_outlives_a_failed_check(
         raise sqlite3.OperationalError("database is locked")
 
     monkeypatch.setattr("coulisses_app.retention.check", broken)
-    watcher = retention.Watcher(data, every_s=0.05, notifier=lambda _: None)
+    watcher = retention.Watcher(data, every_s=0.05)
     watcher.start()
     try:
         deadline = datetime.now(UTC) + timedelta(seconds=5)

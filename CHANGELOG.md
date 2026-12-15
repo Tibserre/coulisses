@@ -6,6 +6,26 @@ messages de commit (`scripts/release.py`, convention dans `CLAUDE.md`). À chaqu
 La section d'une version se réécrit pour les utilisateurs après `publier.py --numeroter` :
 la publication lit celle de `main`.
 
+## v0.46.0 — 2026-12-15
+
+### Nouveautés
+
+- Deux moteurs au choix : le précis, par défaut, et le rapide, environ 2,5 fois plus vite et idéal en visio. On le choisit dans Réglages › Transcription, et on peut en changer pour une séance pendant l'enregistrement ou dans « Qui était là ? ».
+- Un nouveau modèle de transcription, plus juste, qui écrit mieux les mots du glossaire. Quand un moteur a une mise à jour, Coulisses le dit, montre ce qu'elle apporte et la fait d'un clic.
+- Dans la transcription, un clic sur un mot réécoute depuis ce mot, et un double-clic le corrige. L'heure de la réplique qui joue devient un bouton pause.
+- La colonne montre un espace à la fois, avec ses projets et ses séances. « En cours », en tête, suit les enregistrements et les traitements avec leur pourcentage. L'app s'ouvre sur la page de l'espace, et les alertes sont dans la barre du haut.
+- La page d'un espace devient un tableau de bord : personnes, glossaire, projets, langue et connecteur.
+- Le glossaire accepte plusieurs termes d'un coup et l'import d'une liste Excel ou CSV, modèles fournis. Plusieurs séances se rangent d'un coup dans un projet. Les deux s'annulent.
+- Voix reconnues (bêta) : dans un espace qui l'active, Coulisses propose le nom des voix déjà entendues. Vous confirmez toujours, d'un seul « Oui » pour toutes.
+- Une nouvelle version de Coulisses se voit dans la barre du haut. Si elle attend depuis 7 jours, la fenêtre de mise à jour s'ouvre d'elle-même au lancement.
+- Le temps restant d'un traitement ne se base plus que sur les longues séances, avec le moteur installé, et ses minutes défilent comme un compteur.
+
+### Corrections
+
+- Le préavis de suppression d'audio s'affiche avec l'icône de Coulisses.
+- Un fichier abîmé, par exemple après un arrêt brutal, n'empêche plus d'ouvrir la liste des séances, de démarrer ni de reprendre un traitement.
+- Les ronds des invités sont nets, et le « +N » est aligné avec les autres.
+
 ## v0.45.0 — 2026-12-11
 
 ### Nouveautés

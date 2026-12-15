@@ -395,3 +395,31 @@ def test_a_session_id_is_never_a_path_and_closed_is_said_first(
         bridge.NOT_FOUND,
         bridge.NOT_FOUND,
     ]
+
+
+@pytest.mark.parametrize(
+    ("asked", "answered"),
+    [
+        ("2025-11-25", "2025-11-25"),
+        ("2024-11-05", "2024-11-05"),
+        ("2026-07-28", "2025-11-25"),  # not spoken: the newest it speaks
+        (None, "2025-11-25"),
+    ],
+)
+def test_it_answers_the_version_asked_when_it_speaks_it(asked: str | None, answered: str) -> None:
+    params = {} if asked is None else {"protocolVersion": asked}
+    reply = bridge.handle(
+        Service(PUBLISHED), {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": params}
+    )
+    assert reply is not None
+    assert reply["result"]["protocolVersion"] == answered
+
+
+def test_a_newer_client_probing_server_discover_is_told_it_is_unknown() -> None:
+    """A 2026-07-28 client probes with server/discover and falls back to initialize on any
+    error it does not recognise as its own."""
+    reply = bridge.handle(
+        Service(PUBLISHED), {"jsonrpc": "2.0", "id": 1, "method": "server/discover"}
+    )
+    assert reply is not None
+    assert reply["error"]["code"] == -32601
