@@ -90,3 +90,6 @@ Accord de l'utilisateur (« Oui, précise-le »). « Un moteur à mettre à jour
 - Une relance partielle avec l'autre moteur : la version mêlerait deux moteurs, et son moteur serait indéfini.
 - Un seul `pace` pour les deux moteurs : le rapide va deux fois plus vite, l'estimation serait fausse pour les deux.
 - Un profil vocal par moteur : les empreintes viennent du même modèle et se comparent. Deux profils réduiraient de moitié ce qui reconnaît une personne.
+
+## Précisé le 2026-12-15 : le temps par heure des Réglages
+Le temps par heure d'audio de chaque moteur, dans les Réglages, est celui que ce Mac a appris (`pace`, premiers traitements), compté comme le temps restant : le plus long de « transcription + alignement » et de « séparation des voix », plus l'attribution. L'utilisateur veut la vraie estimation, quitte à ce qu'elle bouge. Tant qu'une étape n'a pas d'historique pour ce moteur, c'est le chiffre que le moteur publie.

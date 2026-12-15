@@ -14,6 +14,8 @@ from pydantic import BaseModel
 
 from coulisses_app import jobs
 from coulisses_app.engine_models import EngineModels, Kind, ModelAction
+from coulisses_app.paths import DataDir
+from coulisses_app.processing_times import pace
 from coulisses_app.spaces import ConflictError, NotFoundError, SpaceError
 from coulisses_app.storage.db import now_iso
 
@@ -33,7 +35,10 @@ class EngineView(BaseModel):
     label: str
     summary: str
     minutes_per_audio_hour: float
-    """The engine's order of magnitude, until this Mac has a history (`pace`)."""
+    """Learned on this Mac from its first processings (`pace`), as the time left counts them;
+    the engine's published order of magnitude until each stage has a history."""
+    minutes_measured: bool
+    """`minutes_per_audio_hour` is learned on this Mac, not the engine's figure."""
     default: bool
     """The one a session takes when none is chosen for it."""
     state: Literal["installed", "to_install", "update"]
@@ -150,7 +155,18 @@ def _waiting(conn: sqlite3.Connection, name: str, pieces: set[str]) -> int:
     return count
 
 
-def view(conn: sqlite3.Connection, store: EngineModels, shipped: str) -> list[EngineView]:
+def _minutes(data: DataDir, product: ProductProfile) -> float | None:
+    learned = pace(data, rerun=False, profile=product.name)
+    if not {"transcribe", "align", "diarize", "attribute"} <= learned.keys():
+        return None
+    # Text and voices run side by side, then the join: as the time left counts it.
+    both = max(learned["transcribe"] + learned["align"], learned["diarize"])
+    return round(both + learned["attribute"], 1)
+
+
+def view(
+    conn: sqlite3.Connection, store: EngineModels, shipped: str, data: DataDir
+) -> list[EngineView]:
     """Measures the sizes on disk (about a second), like the models' section."""
     chosen = default(conn, shipped)
     inventory = store.inventory()
@@ -171,6 +187,7 @@ def view(conn: sqlite3.Connection, store: EngineModels, shipped: str) -> list[En
         redone = set(to_replace(readiness))
         freed = [models.get(r, by_folder.get(r)) for r in {*replaced, *redone}]
         key = SEEN_KEY + product.name
+        learned = _minutes(data, product)
         since = _setting(conn, key)
         if update and since is None:
             since = now_iso()
@@ -185,7 +202,10 @@ def view(conn: sqlite3.Connection, store: EngineModels, shipped: str) -> list[En
                 profile=product.name,
                 label=product.presentation.label,
                 summary=product.presentation.summary,
-                minutes_per_audio_hour=product.presentation.minutes_per_audio_hour,
+                minutes_per_audio_hour=product.presentation.minutes_per_audio_hour
+                if learned is None
+                else learned,
+                minutes_measured=learned is not None,
                 default=product.name == chosen,
                 state="update" if update else "installed" if readiness.ready else "to_install",
                 ready=readiness.ready,
@@ -288,7 +308,9 @@ def _refuse_while_needed(conn: sqlite3.Connection, name: str) -> None:
         raise ConflictError(" ".join(["Ce moteur sert encore.", *reasons]))
 
 
-def remove(conn: sqlite3.Connection, store: EngineModels, name: str, shipped: str) -> Removed:
+def remove(
+    conn: sqlite3.Connection, store: EngineModels, name: str, shipped: str, data: DataDir
+) -> Removed:
     product = check(store, name)
     own_models, own_environments = _own(store, product)
     if not own_models:
@@ -331,4 +353,4 @@ def remove(conn: sqlite3.Connection, store: EngineModels, name: str, shipped: st
                 store.remove_environment(str(environment.path))
             except SpaceError:  # logged there; the engine keeps the one of its version
                 kept.append(environment.label or environment.name)
-    return Removed(engines=view(conn, store, shipped), kept_environments=kept)
+    return Removed(engines=view(conn, store, shipped, data), kept_environments=kept)

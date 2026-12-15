@@ -331,6 +331,20 @@ def test_each_job_runs_the_chain_of_its_engine_and_each_learns_its_pace(
     with_db(data, lambda conn: conn.execute("UPDATE audio_source SET duration_s = 3600"))
     assert processing_times.pace(data, rerun=False, profile="rapide")
     assert processing_times.pace(data, rerun=False, profile="precis") == {}
+    # Réglages: the one learned as the time left counts it, the other the engine's figure.
+    learned = processing_times.pace(data, rerun=False, profile="rapide")
+    engines_seen = client.get("/api/moteurs").json()
+    shown = {e["profile"]: e["minutes_per_audio_hour"] for e in engines_seen}
+    assert {e["profile"]: e["minutes_measured"] for e in engines_seen} == {
+        "rapide": True,
+        "precis": False,
+    }
+    side_by_side = max(learned["transcribe"] + learned["align"], learned["diarize"])
+    assert shown["rapide"] == round(side_by_side + learned["attribute"], 1)
+    assert (
+        shown["precis"]
+        == next(p for p in PRODUCTS if p.name == "precis").presentation.minutes_per_audio_hour
+    )
     assert {r["profile"] for s in processing_times.export(data) for r in s["runs"]} == {"rapide"}
     versions = client.get(f"/api/seances/{session_id}/versions").json()["versions"]
     assert [v["profile"] for v in versions] == ["rapide"]

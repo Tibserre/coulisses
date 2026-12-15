@@ -669,7 +669,7 @@ def create_app(
     def list_engines() -> list[engines.EngineView]:
         """The engines offered, the shipped default first. No network."""
         with _db() as conn:
-            return engines.view(conn, engine_store, profile)
+            return engines.view(conn, engine_store, profile, data)
 
     @app.post("/api/moteurs/{moteur}/installer", status_code=202)
     def install_engine(moteur: str) -> engines.Installing:
@@ -680,14 +680,14 @@ def create_app(
     @app.post("/api/moteurs/{moteur}/retirer")
     def remove_engine(moteur: str) -> engines.Removed:
         with _db() as conn:
-            return engines.remove(conn, engine_store, moteur, profile)
+            return engines.remove(conn, engine_store, moteur, profile, data)
 
     @app.put("/api/reglages/moteur")
     def set_default_engine(demande: EngineRequest) -> list[engines.EngineView]:
         """The engine of the sessions for which none is chosen, from now on."""
         with _db() as conn:
             engines.set_default(conn, engine_store, demande.moteur)
-            return engines.view(conn, engine_store, profile)
+            return engines.view(conn, engine_store, profile, data)
 
     @app.put("/api/seances/{session_id}/moteur")
     def set_session_engine(session_id: str, demande: EngineRequest) -> sessions.Session:
