@@ -8,13 +8,9 @@ la publication lit celle de `main`.
 
 ## v0.48.0 — 2026-12-16
 
-### Nouveautés
-
-- dit à la page que la fenêtre de mise à jour passe avant celle du moteur (lanceur)
-
 ### Corrections
 
-- ouvre la fenêtre de l'app avant celle du moteur (mises-a-jour)
+- Au lancement, quand une mise à jour de Coulisses attend depuis une semaine, sa fenêtre s'ouvre seule et passe en premier ; celle d'un moteur à mettre à jour attend qu'elle soit fermée, au lieu de s'ouvrir en même temps.
 
 ## v0.47.0 — 2026-12-15
 
