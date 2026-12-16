@@ -23,3 +23,9 @@ Statut : Acceptée (2026-12-14, choix de l'utilisateur sur les maquettes du Desi
 - App publiée, recherche automatique acceptée, une version plus récente dans l'appcast : au premier lancement, la fenêtre ne s'ouvre pas si la page montre son rappel. En reculant `versionEnAttenteDepuis` de 8 jours (`defaults write`), la fenêtre s'ouvre au lancement suivant, sauf pendant un enregistrement ou un traitement.
 - « Plus tard » : elle ne revient pas au lancement suivant ; en reculant `versionRappelee`, elle revient.
 - « Ignorer cette version » : plus rien au lancement.
+
+## Précisé le 2026-12-16 : la fenêtre de Sparkle d'abord
+Choix de l'utilisateur (« oui, l'app d'abord ») : quand la fenêtre de Sparkle doit s'ouvrir au lancement, la fenêtre d'un moteur à mettre à jour attend qu'elle soit fermée ; sinon rien ne change.
+- L'app donne `updates.sparkleFirst` à la page (`window.coulissesApp`, évènement `coulisses:mises-a-jour`) : vrai dès le lancement si une version attend depuis 7 jours, jusqu'à la fermeture de la fenêtre de Sparkle, quel que soit le choix fait (ou rien trouvé). Faux si elle ne s'ouvre finalement pas (accord retiré, version ignorée, app réveillée par un assistant sans fenêtre).
+- Pendant un enregistrement ou un traitement, la fenêtre de Sparkle attend qu'il finisse : `updates.sparkleFirst` reste vrai jusque-là.
+- Absent dans l'app de dév et dans un navigateur : la page n'attend rien.

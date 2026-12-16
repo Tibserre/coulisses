@@ -184,6 +184,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
         var remindedLater = false
         /// « Installer » was chosen: an install that aborts leaves the version waiting.
         var installChosen = false
+        /// Sparkle's window opens, or will open, by itself at this launch (ADR 0101): the page's
+        /// own window (an engine to update) waits until it is closed (`updates.sparkleFirst`).
+        var sparkleFirst = false
+        /// That launch window was asked of Sparkle: only the end of its session lowers
+        /// `sparkleFirst`, not that of a scheduled check that showed nothing.
+        var sparkleFirstAsked = false
         /// The service's page said it shows that reminder (« rappel-mises-a-jour »), forgotten
         /// at each page change: otherwise Sparkle shows its own window, as before.
         var pageShowsReminder = false
@@ -1342,6 +1348,7 @@ extension AppDelegate {
             else { return }
             updates = SPUStandardUpdaterController(
                 startingUpdater: true, updaterDelegate: self, userDriverDelegate: self)
+            setSparkleFirst(waitedLong() && !hiddenForConnector)  // at once: the page may want its window before 5 s
             // After the service had time to answer whether it records or processes.
             DispatchQueue.main.asyncAfter(deadline: .now() + 5) { [weak self] in self?.showIfWaitingLong() }
         }
@@ -1359,14 +1366,32 @@ extension AppDelegate {
             if let waiting = Waiting.version, current.compare(waiting, options: .numeric) != .orderedAscending {
                 Waiting.clear()  // installed meanwhile
             }
-            guard waitedLong() else { return }
+            guard waitedLong(), !hiddenForConnector else { return setSparkleFirst(false) }
+            setSparkleFirst(true)
             // Checked again when shown: consent withdrawn or version skipped meanwhile; woken by
             // an assistant, kept for when the window shows (windowShown).
             let show = { [weak self] in
-                guard let self, !self.quitting, !self.hiddenForConnector, self.waitedLong() else { return }
+                guard let self, !self.quitting, !self.hiddenForConnector, self.waitedLong() else {
+                    self?.setSparkleFirst(false)
+                    return
+                }
+                self.sparkleFirstAsked = true
                 self.updates?.checkForUpdates(nil)
             }
             if busyNow() == nil { show() } else { waitUntilIdle(then: show) }
+        }
+
+        func setSparkleFirst(_ on: Bool) {
+            guard sparkleFirst != on else { return }
+            sparkleFirst = on
+            refreshUpdatesState()
+        }
+
+        /// Sparkle's window closed, whatever was chosen in it (or nothing found).
+        func standardUserDriverWillFinishUpdateSession() {
+            guard sparkleFirstAsked else { return }
+            sparkleFirstAsked = false
+            setSparkleFirst(false)
         }
 
         func updatesMenuItem() -> NSMenuItem? {
@@ -1435,6 +1460,7 @@ extension AppDelegate {
             guard let updater = updates?.updater else { return nil }
             var state: [String: Any] = [
                 "ready": updateReady,
+                "sparkleFirst": sparkleFirst,
                 "automatic": updater.automaticallyChecksForUpdates,
                 "lastCheck": updater.lastUpdateCheckDate.map { ISO8601DateFormatter().string(from: $0) }
                     ?? NSNull(),
@@ -1508,7 +1534,10 @@ extension AppDelegate {
             guard let updates else { return false }
             switch action {
             case "mises-a-jour-automatiques":
-                if let on = body["value"] as? Bool { updates.updater.automaticallyChecksForUpdates = on }
+                if let on = body["value"] as? Bool {
+                    updates.updater.automaticallyChecksForUpdates = on
+                    if sparkleFirst && !waitedLong() { setSparkleFirst(false) }  // will not open now
+                }
             case "rechercher-mises-a-jour":
                 checkNow()
             case "rappel-mises-a-jour":
