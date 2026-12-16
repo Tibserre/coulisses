@@ -17,6 +17,9 @@ export interface UpdatesState {
   ready: boolean;
   /** The version waiting, as the app names it; null when it does not say. */
   version: string | null;
+  /** Sparkle's window is to open or open for a version waiting long (ADR 0101): the app's
+   *  window comes first, the engine's waits for it to close (ADR 0100). False when absent. */
+  sparkleFirst: boolean;
 }
 
 /** The event the app sends on the page when its updates' state changes. */
@@ -56,6 +59,7 @@ export function appUpdates(win: unknown = globalThis): Updates | null {
       lastCheck: typeof given.lastCheck === "string" ? given.lastCheck : null,
       ready: given.ready === true,
       version: typeof given.version === "string" && given.version ? given.version : null,
+      sparkleFirst: given.sparkleFirst === true,
     },
     setAutomatic: (on) =>
       messages.postMessage({ action: "mises-a-jour-automatiques", value: on }),
@@ -89,6 +93,19 @@ export function useUpdateReady(): { ready: boolean; version: string | null } {
     };
   }, []);
   return ready;
+}
+
+/** Whether Sparkle's window comes first now (see `sparkleFirst`), following the app. */
+export function useSparkleFirst(): boolean {
+  const now = () => appUpdates()?.state.sparkleFirst ?? false;
+  const [first, setFirst] = useState(now);
+  useEffect(() => {
+    const read = () => setFirst(now());
+    window.addEventListener(UPDATES_CHANGED, read);
+    read();
+    return () => window.removeEventListener(UPDATES_CHANGED, read);
+  }, []);
+  return first;
 }
 
 /** The card that says a new version is ready shows once per version: set aside by

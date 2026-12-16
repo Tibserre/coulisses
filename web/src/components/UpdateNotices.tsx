@@ -6,6 +6,7 @@ import { Dialog } from "@astryxdesign/core/Dialog";
 import { Text } from "@astryxdesign/core/Text";
 import { api, type Engine, type ModelAction, type ModelsView } from "../api.ts";
 import { useDevMode } from "../devMode.ts";
+import { appUpdates, useSparkleFirst } from "../appBridge.ts";
 import { gigabytes, percent } from "../models.ts";
 import { readEngines, useEngines } from "./Engines.tsx";
 import { Onboarding } from "./Onboarding.tsx";
@@ -18,6 +19,7 @@ import {
   stepsChanged,
   stillAsked,
   takesUpLacking,
+  opensAtLaunch,
   updateNotices,
   lastModelsView,
   type Choice,
@@ -65,6 +67,10 @@ export function useUpdateNotices(recordingPage: boolean) {
   );
   const onRecordingPage = useRef(recordingPage);
   onRecordingPage.current = recordingPage;
+  // The app's window first (ADR 0101): the launch's decision waits until Sparkle's closes.
+  const sparkleFirst = useSparkleFirst();
+  const sparkleFirstNow = () => appUpdates()?.state.sparkleFirst ?? false;
+  const [held, setHeld] = useState(false);
 
   useEffect(
     () =>
@@ -74,54 +80,66 @@ export function useUpdateNotices(recordingPage: boolean) {
       }),
     [],
   );
+  /** What the launch reads, and whether the window opens: null when the models cannot be
+   *  read. Read again when Sparkle's window closes, so nothing done meanwhile is missed. */
+  const readLaunch = useCallback(async () => {
+    let models: ModelsView;
+    try {
+      models = await api.engineModels();
+    } catch (e) {
+      // Said in the settings, where the models are read again.
+      console.warn("updates: the models could not be read:", (e as Error).message);
+      return null;
+    }
+    // Each read on its own: one that fails does not hide the updates.
+    const kept = await api.dismissedSteps().catch((e: Error) => {
+      console.warn("updates: the ones kept for good could not be read:", e.message);
+      return [] as string[];
+    });
+    const recording = await api.recording().catch(() => "unknown" as const);
+    const known: Engine[] = await readEngines().catch(() => []);
+    const sessions = await api.sessions().catch(() => null);
+    const left = pendingNotices(updateNotices(models, known), kept);
+    const opens = opensAtLaunch(left, models.actions, sessions, recording, onRecordingPage.current);
+    return { models, kept, opens };
+  }, []);
+
   useEffect(() => {
     let gone = false;
     void (async () => {
-      let models: ModelsView;
-      try {
-        models = await api.engineModels();
-      } catch (e) {
-        setLaunched(true);
-        // Said in the settings, where the models are read again.
-        console.warn(
-          "updates: the models could not be read:",
-          (e as Error).message,
-        );
-        return;
-      }
-      // Each read on its own: one that fails does not hide the updates.
-      const kept = await api.dismissedSteps().catch((e: Error) => {
-        console.warn(
-          "updates: the ones kept for good could not be read:",
-          e.message,
-        );
-        return [] as string[];
-      });
-      const recording = await api.recording().catch(() => "unknown" as const);
-      const known: Engine[] = await readEngines().catch(() => []);
-      const sessions = await api.sessions().catch(() => null);
+      const read = await readLaunch();
       if (gone) return;
-      // Kept for the Transcription tab, which then opens at once (steps.ts); after the kept
-      // steps are read, so the dot never counts one kept for good.
-      stepsChanged(models);
-      setView(models);
-      setActions(models.actions);
-      setDismissed(kept);
-      const left = pendingNotices(updateNotices(models, known), kept);
-      // The engine's comes first: never over a processing, nor once its download runs.
-      // Nor over a download (a renewal under way, said by the engine as missing).
-      const busyNow =
-        models.actions.some((a) => a.state === "running") ||
-        (left[0]?.kind === "engine" &&
-          (sessions === null || sessions.some((s) => s.job_state === "running")));
-      if (left.length && recording === null && !busyNow && !onRecordingPage.current)
-        setOpen(true);
+      if (read) {
+        // Kept for the Transcription tab, which then opens at once (steps.ts); after the
+        // kept steps are read, so the dot never counts one kept for good.
+        stepsChanged(read.models);
+        setView(read.models);
+        setActions(read.models.actions);
+        setDismissed(read.kept);
+        // Sparkle's window first (ADR 0101): the engine's waits for it to close.
+        if (read.opens) {
+          if (sparkleFirstNow()) setHeld(true);
+          else setOpen(true);
+        }
+      }
+      // Held or not, the rest of the page goes on: the card is never lost behind a signal
+      // that does not come.
       setLaunched(true);
     })();
     return () => {
       gone = true;
     };
-  }, []);
+  }, [readLaunch]);
+
+  // Held at launch: Sparkle's window closed, the launch's rule is asked again.
+  useEffect(() => {
+    if (!held || sparkleFirst) return;
+    setHeld(false);
+    void (async () => {
+      const read = await readLaunch();
+      if (read?.opens) setOpen(true);
+    })();
+  }, [held, sparkleFirst, readLaunch]);
 
   const reload = useCallback(async () => {
     stepsChanged(await api.engineModels());

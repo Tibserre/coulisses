@@ -31,14 +31,17 @@ test("the published app's state is read, never guessed", () => {
     lastCheck: "2026-10-13T08:00:00Z",
     ready: false,
     version: null,
+    sparkleFirst: false,
   });
   assert.equal(appUpdates(app({ automatic: true, lastCheck: null, ready: true }))?.state.ready, true);
+  assert.equal(appUpdates(app({ sparkleFirst: true }))?.state.sparkleFirst, true);
   // Anything else than a plain yes is a no: the checks stay off.
-  assert.deepEqual(appUpdates(app({ automatic: "oui", lastCheck: 3, ready: "oui" }))?.state, {
+  assert.deepEqual(appUpdates(app({ automatic: "oui", lastCheck: 3, ready: "oui", sparkleFirst: "oui" }))?.state, {
     automatic: false,
     lastCheck: null,
     ready: false,
     version: null,
+    sparkleFirst: false,
   });
   assert.equal(appUpdates(app({ automatic: true, lastCheck: null, version: "0.46.0" }))?.state.version, "0.46.0");
 });
