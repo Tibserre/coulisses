@@ -497,3 +497,21 @@ test("no old tool offered to free while the engine still lacks one", () => {
   // Left by an older engine, once nothing lacks: offered.
   assert.ok(kinds([]).includes("cleanup"));
 });
+
+test("the window opens at launch only when something is left and nothing is busy", async () => {
+  const { opensAtLaunch } = await import("./steps.ts");
+  type Notice = Parameters<typeof opensAtLaunch>[0][number];
+  const engineLeft = [{ kind: "engine" } as Notice];
+  const modelLeft = [{ kind: "replacement" } as Notice];
+  const idle = [{ job_state: "succeeded" }];
+  assert.equal(opensAtLaunch(engineLeft, [], idle, null, false), true);
+  assert.equal(opensAtLaunch([], [], idle, null, false), false);
+  assert.equal(opensAtLaunch(engineLeft, [], idle, { state: "recording" }, false), false);
+  assert.equal(opensAtLaunch(engineLeft, [], idle, "unknown", false), false);
+  assert.equal(opensAtLaunch(engineLeft, [], idle, null, true), false);
+  // A processing holds the engine's, not a model's; unread sessions hold it too.
+  assert.equal(opensAtLaunch(engineLeft, [], [{ job_state: "running" }], null, false), false);
+  assert.equal(opensAtLaunch(engineLeft, [], null, null, false), false);
+  assert.equal(opensAtLaunch(modelLeft, [], [{ job_state: "running" }], null, false), true);
+  assert.equal(opensAtLaunch(modelLeft, [{ state: "running" } as ModelAction], idle, null, false), false);
+});

@@ -508,6 +508,24 @@ export function pendingNotices(
   return notices.filter((n) => !dismissed.includes(n.id));
 }
 
+/** Whether the window opens by itself at launch (ADR 0049, 0100): something left to ask,
+ *  nothing recording, no download running, and for the engine's no processing running (an
+ *  unread recording or sessions count as busy). Also asked again when Sparkle's window,
+ *  which comes first (ADR 0101), closes. */
+export function opensAtLaunch(
+  left: readonly UpdateNotice[],
+  actions: readonly ModelAction[],
+  sessions: readonly { job_state: string | null }[] | null,
+  recording: unknown,
+  onRecordingPage: boolean,
+): boolean {
+  const busy =
+    actions.some((a) => a.state === "running") ||
+    (left[0]?.kind === "engine" &&
+      (sessions === null || sessions.some((s) => s.job_state === "running")));
+  return left.length > 0 && recording === null && !busy && !onRecordingPage;
+}
+
 const CHANGED = "coulisses:gestes";
 /** The last reading of the models, kept for this page's life. */
 let lastView: ModelsView | null = null;

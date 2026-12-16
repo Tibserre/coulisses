@@ -103,3 +103,6 @@ Planches validées par l'utilisateur le 2026-12-15 (page « 9 · Les moteurs » 
 
 ## Précisé le 2026-12-15 : le temps par heure des Réglages
 Le temps par heure d'audio de chaque moteur, dans les Réglages, est celui que ce Mac a appris (`pace`, premiers traitements), compté comme le temps restant : le plus long de « transcription + alignement » et de « séparation des voix », plus l'attribution. L'utilisateur veut la vraie estimation, quitte à ce qu'elle bouge. Tant qu'une étape n'a pas d'historique pour ce moteur, c'est le chiffre que le moteur publie.
+
+## Précisé le 2026-12-16 : l'app d'abord
+Choix de l'utilisateur, relayé par Pilotage (« oui, l'app d'abord ») : quand, au même lancement, la fenêtre de mise à jour de Coulisses s'ouvre d'elle-même (une version qui attend depuis 7 jours, ADR 0101), la fenêtre du moteur à mettre à jour attend qu'elle soit fermée, quelle que soit la réponse ; sinon rien ne change. Une nouvelle version de l'app peut changer les modèles à télécharger. Le lanceur le dit à la page par `updates.sparkleFirst` (vrai tant que sa fenêtre doit s'ouvrir ou est ouverte) ; absent, la page fait comme s'il était faux.
