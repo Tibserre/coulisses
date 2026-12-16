@@ -6,6 +6,12 @@ messages de commit (`scripts/release.py`, convention dans `CLAUDE.md`). À chaqu
 La section d'une version se réécrit pour les utilisateurs après `publier.py --numeroter` :
 la publication lit celle de `main`.
 
+## Non publié
+
+### Nouveautés
+
+- dit à la page que la fenêtre de mise à jour passe avant celle du moteur (lanceur)
+
 ## v0.47.0 — 2026-12-15
 
 ### Nouveautés
