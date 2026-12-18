@@ -8,9 +8,10 @@ la publication lit celle de `main`.
 
 ## v0.49.0 — 2026-12-18
 
-### Changements incompatibles
+### Nouveautés
 
-- passe au moteur v2.0.0, une voix à la fois (moteur)
+- Un moteur plus net sur « qui a dit quoi » : quand deux personnes parlent en même temps, chaque instant n'est plus donné qu'à une seule voix. Les répliques se suivent mieux et sont moins hachées. Les séances déjà traitées ne changent pas ; une relance « Tout » ou « Les voix » en profite.
+- Le temps de traitement appris repart de zéro avec ce moteur : l'estimation du moteur s'affiche jusqu'à ce qu'une première longue séance soit traitée.
 
 ## v0.48.0 — 2026-12-16
 
