@@ -90,8 +90,8 @@ wheels = [
 
 [[package]]
 name = "coulisses"
-version = "1.17.0"
-source = { git = "https://github.com/Tibserre/coulisses-moteur?subdirectory=engine&tag=v1.17.0#7b5a70f70e21fad30f03347c684af01425532eee" }
+version = "2.0.0"
+source = { git = "https://github.com/Tibserre/coulisses-moteur?subdirectory=engine&tag=v2.0.0#48822f705672a50d17b8c602f50b0d5d74bee88f" }
 dependencies = [
     { name = "httpx" },
     { name = "huggingface-hub" },
@@ -127,7 +127,7 @@ dev = [
 
 [package.metadata]
 requires-dist = [
-    { name = "coulisses", extras = ["mlx-audio", "pyannote", "wav2vec2"], git = "https://github.com/Tibserre/coulisses-moteur?subdirectory=engine&tag=v1.17.0" },
+    { name = "coulisses", extras = ["mlx-audio", "pyannote", "wav2vec2"], git = "https://github.com/Tibserre/coulisses-moteur?subdirectory=engine&tag=v2.0.0" },
     { name = "fastapi", specifier = ">=0.142" },
     { name = "fpdf2", specifier = ">=2.8" },
     { name = "markdown-it-py", specifier = ">=3.0" },
