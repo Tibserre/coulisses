@@ -65,7 +65,7 @@ Vocabulaire unique du projet. **Interface, docs et prompts** utilisent le terme 
 | Transcription (sortie) | `transcript` | Sortie de `transcribe` ou `align` : les mots d'une séance, horodatés si mesurés. |
 | Diarisation (sortie) | `diarization` | Sortie de `diarize` : les segments de locuteurs et la liste des locuteurs. |
 | Mot | `word` | Unité du transcript : texte, début et fin (mesurés, ou absents avant alignement), confiance de la transcription (`asr_confidence`), locuteur. |
-| Segment de locuteur | `speaker_segment` | Intervalle où un locuteur parle, produit par la diarisation. Les segments peuvent se chevaucher. |
+| Segment de locuteur | `speaker_segment` | Intervalle où un locuteur parle, produit par la diarisation. Une seule voix à la fois dans les deux moteurs de l’app (moteur v2.0.0, ADR 0108 du moteur) ; une voix peut n'avoir aucun segment. |
 | Tranche | `chunk` | Portion d'audio transcrite d'un seul tenant ; bornes = positions de coupe. À ne pas confondre avec un segment de locuteur. |
 | Vérification du type | `review` | Un chapitre détecté relu seul par le LLM pour dire s'il est joué ou non (ADR 0045). À ne pas confondre avec la relecture, où l'utilisateur corrige les chapitres. |
 | Partie | `section` | Portion de la transcription lue en un appel au LLM quand une rédaction ne lit pas la séance d'un coup : les chapitres, par parties de même durée (ADR 0044) ; un résumé trop long pour la fenêtre du modèle (ADR 0022). À ne pas confondre avec une tranche. |

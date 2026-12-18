@@ -45,7 +45,7 @@ def process_next(data: DataDir) -> None:
 def test_the_service_reports_where_its_data_lives(client: TestClient, data: DataDir) -> None:
     info = client.get("/api/etat").json()
     assert info["data_dir"] == str(data.root)
-    assert info["engine_version"].startswith("1.")
+    assert info["engine_version"].startswith("2.")
     # Which code runs, from the repository: `git describe` (ADR 0064).
     assert info["app_build"] == bundle.build_identifier() != ""
 
